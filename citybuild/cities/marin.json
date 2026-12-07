@@ -1,0 +1,389 @@
+{
+  "schema": "citybuild-config/1",
+  "city": "Marin",
+  "description": "South Marin on 500 m tiles that continue the San Francisco grid (same origin and metres per degree), so tiles line up across the Golden Gate: the Marin Headlands (Fort Baker, Fort Barry, Rodeo Beach, Point Bonita), Sausalito, Marin City, Strawberry, the south of Mill Valley, Tiburon, Belvedere and Angel Island. No civic portal is read: buildings come from OpenStreetMap and Overture (with Microsoft footprints), heights and roofs from the USGS 3DEP lidar.",
+  "world": {
+    "origin_lat": 37.7596,
+    "origin_lon": -122.4269,
+    "east_m_per_degree": 88020.0,
+    "north_m_per_degree": 111000.0,
+    "vertical_datum_m": 20.0,
+    "tile_m": 500,
+    "bounds_m": [
+      -11000,
+      6000,
+      1000,
+      17000
+    ],
+    "protected_square_m": 0,
+    "note": "The San Francisco frame: a flat local east-north frame with San Francisco's metres per degree (88020 east, 111000 north). North of the origin the true east-west metres per degree shrink, so east-west distances read up to 0.21% long at the north edge (about 4 cm per 20 m); receipts carry the frame. The frame starts 6 km north of the origin, below Point Bonita, so the tiles at the Golden Gate Bridge's north end are also in San Francisco's frame: there San Francisco's workspace holds the bridge corridor alone and this one the corridor with the Marin shore."
+  },
+  "sources": {
+    "osm": {
+      "overpass": "https://overpass-api.de/api/interpreter",
+      "grid": [
+        3,
+        3
+      ],
+      "boundary": {
+        "name": "Marin County",
+        "admin_level": 6
+      },
+      "routes": [
+        "bus",
+        "trolleybus",
+        "tram",
+        "light_rail",
+        "subway",
+        "train",
+        "ferry"
+      ]
+    },
+    "elevation": {
+      "service": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer",
+      "check_points": [
+        {
+          "name": "Sausalito",
+          "lat": 37.859,
+          "lon": -122.4853
+        },
+        {
+          "name": "Marin City",
+          "lat": 37.8688,
+          "lon": -122.5075
+        },
+        {
+          "name": "Strawberry",
+          "lat": 37.8961,
+          "lon": -122.5113
+        },
+        {
+          "name": "Mill Valley",
+          "lat": 37.906,
+          "lon": -122.545
+        },
+        {
+          "name": "Tiburon",
+          "lat": 37.8735,
+          "lon": -122.4569
+        },
+        {
+          "name": "Belvedere",
+          "lat": 37.8727,
+          "lon": -122.4644
+        },
+        {
+          "name": "Fort Baker",
+          "lat": 37.83568,
+          "lon": -122.47669
+        },
+        {
+          "name": "Hawk Hill",
+          "lat": 37.8255,
+          "lon": -122.4996
+        },
+        {
+          "name": "Rodeo Beach",
+          "lat": 37.8326,
+          "lon": -122.5385
+        },
+        {
+          "name": "Point Bonita",
+          "lat": 37.8157,
+          "lon": -122.5297
+        },
+        {
+          "name": "Angel Island",
+          "lat": 37.86591,
+          "lon": -122.43522
+        }
+      ]
+    },
+    "lidar": {
+      "ept": [
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CA_NoCal_Wildfires_B5b_QL1_2018/",
+        {"url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/", "fallback": true},
+        {"url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CA_WestCoastElNinoUTM10_2016_LAS_2017/", "fallback": true},
+        {"url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/ARRA-CA_GoldenGate_2010/", "fallback": true}
+      ],
+      "heights": true,
+      "surface_roofs": false,
+      "add_unmapped": false,
+      "note": "The 2018 Northern California wildfire survey (block 5b, quality level 1) covers 97% of the frame, with all of the Headlands, Sausalito, Marin City, Strawberry, Mill Valley, Tiburon, Belvedere and Angel Island. Where it has no returns, fallbacks fill in, newest first: San Francisco's 2023 survey (the Golden Gate and Fort Baker), the 2016 West Coast El Nino survey (the outer coast) and the 2010 Golden Gate survey, which covers the whole frame."
+    },
+    "aerial": {
+      "service": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer",
+      "res_m": 0.5,
+      "licence": "Public domain (USGS The National Map: NAIP and high-resolution orthoimagery)"
+    },
+    "overture": {
+      "release": null,
+      "exclude_datasets": []
+    }
+  },
+  "styles": {
+    "unknown_year": "osm_tags"
+  },
+  "domain": {
+    "land_lat": 37.859,
+    "land_lon": -122.4853,
+    "admin_level": 6,
+    "admin_names": [
+      "Marin County"
+    ],
+    "islands": [
+      {
+        "name": "Angel Island",
+        "lat": 37.8609,
+        "lon": -122.4317,
+        "max_area_km2": 10
+      },
+      {
+        "name": "Belvedere Island",
+        "lat": 37.869,
+        "lon": -122.463,
+        "max_area_km2": 5
+      }
+    ],
+    "coastline_islands": true,
+    "bridges": [
+      {
+        "id": "golden-gate",
+        "name": "Golden Gate Bridge",
+        "highway": "*",
+        "name_contains": "Golden Gate Bridge",
+        "corridor_m": 100
+      }
+    ],
+    "scope_checks": [
+      {
+        "name": "Sausalito",
+        "lat": 37.859,
+        "lon": -122.4853
+      },
+      {
+        "name": "Marin City",
+        "lat": 37.8688,
+        "lon": -122.5075
+      },
+      {
+        "name": "Strawberry",
+        "lat": 37.8961,
+        "lon": -122.5113
+      },
+      {
+        "name": "Mill Valley",
+        "lat": 37.906,
+        "lon": -122.545
+      },
+      {
+        "name": "Tiburon",
+        "lat": 37.8735,
+        "lon": -122.4569
+      },
+      {
+        "name": "Belvedere",
+        "lat": 37.8727,
+        "lon": -122.4644
+      },
+      {
+        "name": "Fort Baker",
+        "lat": 37.83568,
+        "lon": -122.47669
+      },
+      {
+        "name": "Rodeo Beach",
+        "lat": 37.8326,
+        "lon": -122.5385
+      },
+      {
+        "name": "Point Bonita",
+        "lat": 37.8157,
+        "lon": -122.5297
+      },
+      {
+        "name": "Angel Island",
+        "lat": 37.86591,
+        "lon": -122.43522
+      }
+    ]
+  },
+  "landmarks": [
+    {
+      "name": "Golden Gate Bridge",
+      "lat": 37.8199,
+      "lon": -122.4783,
+      "radius_m": 1700,
+      "bridge": "golden-gate"
+    },
+    {
+      "name": "Point Bonita Lighthouse",
+      "lat": 37.81559,
+      "lon": -122.52955,
+      "radius_m": 25
+    },
+    {
+      "name": "Nike Missile Site SF-88",
+      "lat": 37.82751,
+      "lon": -122.52797,
+      "radius_m": 80
+    },
+    {
+      "name": "Marin Headlands Visitor Center",
+      "lat": 37.8309,
+      "lon": -122.52467,
+      "radius_m": 30
+    },
+    {
+      "name": "Cavallo Point",
+      "lat": 37.83772,
+      "lon": -122.47939,
+      "radius_m": 40
+    },
+    {
+      "name": "Bay Model Visitor Center",
+      "lat": 37.86368,
+      "lon": -122.49468,
+      "radius_m": 90
+    },
+    {
+      "name": "Old Saint Hilarys Church",
+      "lat": 37.87867,
+      "lon": -122.45611,
+      "radius_m": 25
+    },
+    {
+      "name": "Angel Island Immigration Station",
+      "lat": 37.86982,
+      "lon": -122.42551,
+      "radius_m": 60
+    }
+  ],
+  "sample_places": [
+    {
+      "name": "Sausalito",
+      "lat": 37.859,
+      "lon": -122.4853
+    },
+    {
+      "name": "Tiburon",
+      "lat": 37.8735,
+      "lon": -122.4569
+    },
+    {
+      "name": "Fort Baker",
+      "lat": 37.83568,
+      "lon": -122.47669
+    },
+    {
+      "name": "Rodeo Beach",
+      "lat": 37.8326,
+      "lon": -122.5385
+    },
+    {
+      "name": "Point Bonita",
+      "lat": 37.8157,
+      "lon": -122.5297
+    },
+    {
+      "name": "Angel Island",
+      "lat": 37.86591,
+      "lon": -122.43522
+    },
+    {
+      "name": "Mill Valley",
+      "lat": 37.906,
+      "lon": -122.545
+    }
+  ],
+  "trial_tiles": [
+    "em011_np020",
+    "em011_np021",
+    "em011_np022",
+    "em010_np020",
+    "em010_np021",
+    "em010_np022",
+    "em009_np020",
+    "em009_np021",
+    "em009_np022"
+  ],
+  "budget": {
+    "near_triangles": 1500000,
+    "exception_triangles": 2000000,
+    "far_triangles": 20000,
+    "enforce": false,
+    "note": "Real-time targets, reported per tile; not enforced."
+  },
+  "overview_districts": [
+    {
+      "name": "sausalito",
+      "bounds_m": [
+        -5600,
+        10000,
+        -3800,
+        11800
+      ],
+      "title": "Sausalito"
+    },
+    {
+      "name": "tiburon-belvedere",
+      "bounds_m": [
+        -3500,
+        10200,
+        -1700,
+        12000
+      ],
+      "title": "Tiburon and Belvedere"
+    },
+    {
+      "name": "fort-baker",
+      "bounds_m": [
+        -5400,
+        7300,
+        -3600,
+        9100
+      ],
+      "title": "Fort Baker and the bridge's north end"
+    },
+    {
+      "name": "rodeo-beach",
+      "bounds_m": [
+        -10700,
+        7200,
+        -8900,
+        9000
+      ],
+      "title": "Rodeo Beach and Fort Cronkhite"
+    },
+    {
+      "name": "point-bonita",
+      "bounds_m": [
+        -10000,
+        6000,
+        -8200,
+        7800
+      ],
+      "title": "Point Bonita"
+    },
+    {
+      "name": "angel-island",
+      "bounds_m": [
+        -1700,
+        10000,
+        100,
+        11800
+      ],
+      "title": "Angel Island"
+    },
+    {
+      "name": "mill-valley",
+      "bounds_m": [
+        -11000,
+        15200,
+        -9200,
+        17000
+      ],
+      "title": "Mill Valley (south)"
+    }
+  ]
+}

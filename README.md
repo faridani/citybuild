@@ -251,6 +251,17 @@ citybuild init eastbay --city east-bay            # or --around 37.8053,-122.272
 citybuild -w eastbay run --all                    # fetch, overture, prepare, kit, library, lidar (+ heights), aerial, generate, render
 ```
 
+`cities/marin.json` continues the grid north across the Golden Gate: the Marin Headlands (Fort Baker, Fort Barry,
+Rodeo Beach, Point Bonita), Sausalito, Marin City, Strawberry, the south of Mill Valley, Tiburon, Belvedere and Angel
+Island, all on Marin County's land, measured by the 2018 Northern California wildfire lidar (quality level 1). Where its
+frame meets San Francisco's at the bridge's north end, its tiles carry the bridge corridor too, so they hold everything
+San Francisco's tiles there hold plus the Marin shore.
+
+```bash
+citybuild init marin --city marin
+citybuild -w marin run --all
+```
+
 ### Open country: the regional mode
 
 Beyond the cities, `citybuild region` builds open country in 4 km chunks on the same grid: terrain from the USGS 3DEP
