@@ -117,6 +117,14 @@ class Engine(unittest.TestCase):
         self.assertEqual(wide_reasons({'building': 'garage'}, 900, measured_m=18), ['measured'])           # a parking structure
         self.assertEqual(wide_reasons({'building': 'yes', 'name': 'Kiosk Corner'}, 90), [])                 # under 100 m2
         self.assertEqual(wide_reasons({'building': 'retail'}, 800), [])
+        from interest import wide_level
+        self.assertEqual(wide_level({'building': 'apartments', 'building:levels': '5'}, 300, top=3), (1, ['midrise']))
+        self.assertEqual(wide_level({'building': 'apartments', 'building:levels': '4'}, 300, top=1), (None, []))
+        self.assertEqual(wide_level({'building': 'apartments', 'building:levels': '4'}, 300, top=2), (2, ['midrise']))
+        self.assertEqual(wide_level({'building': 'house', 'building:levels': '3'}, 120, top=3), (3, ['midrise']))
+        self.assertEqual(wide_level({'building': 'yes'}, 400, measured_m=12.5, top=3), (2, ['measured']))
+        self.assertEqual(wide_level({'building': 'yes', 'name': 'Corner Market'}, 120, top=2), (2, ['named-small']))
+        self.assertEqual(wide_level({'building': 'retail'}, 600, top=2), (2, ['commercial']))
 
     def test_underground_buildings(self):
         sys.path.insert(0, str(ENGINE))

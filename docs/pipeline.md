@@ -98,7 +98,10 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    tall, heritage or built before 1946, domed, spired or towered, or named on 400 m2 or more; each row records why;
    with `--wide` also documented ones (wikipedia, wikidata, historic or start_date), 15 m or 5 levels tall, named on
    150 m2, commercial, office or retail on 1,000 m2, or 15 m tall in the survey (the tile data's measured height, so
-   after `prepare`, and for cities with `sources.lidar.heights` after `lidar`), with ids after all of `--interesting`'s).
+   after `prepare`, and for cities with `sources.lidar.heights` after `lidar`), with ids after all of `--interesting`'s;
+   `--wide-level 2` lowers those floors to 12 m or 4 levels, 12 m measured, named on 100 m2 and commercial on 500 m2,
+   and `--wide-level 3` to 10 m or 3 levels and 10 m measured, each level's own buildings taking their ids after the
+   levels below, so no id a lower level gives changes).
    In every mode a building OSM puts under the ground is left out (`engine/osm_rules.py`: location=underground, indoor
    or underwater, building=underground, or a negative layer with no height or levels, as for stations under a plaza),
    and so is one mapped as gone; `candidates.json` lists them under `left_out`. Each part's top, roof shape and pitch are measured from

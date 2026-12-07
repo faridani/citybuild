@@ -469,7 +469,8 @@ def cmd_openbuild(a):
     else:
         cand = out / 'candidates.txt'
         ctx.step('openbuild-candidates', python(OPENBUILD / 'candidates.py', cand, *(['--notable'] if a.notable else []),
-                                                  *(['--interesting'] if a.interesting else []), *(['--wide'] if a.wide else [])), env)
+                                                  *(['--interesting'] if a.interesting else []), *(['--wide'] if a.wide else []),
+                                                  *(['--wide-level', a.wide_level] if a.wide_level else [])), env)
         lines = [ln.split() for ln in cand.read_text().splitlines() if ln.strip()]
         targets = [(k, pid) for k, pid, _ in lines][: a.limit or None]
     jobs = []
@@ -697,6 +698,8 @@ def parser():
                    'tall ones, heritage, domes and towers, and large named buildings (openbuild/interest.py)')
     s.add_argument('--wide', action='store_true', help='with no target: --interesting plus documented, mid-rise (15 m or 5 levels), named (150 m2) '
                    'and large commercial buildings, and any the survey puts 15 m tall (prepare first; openbuild/interest.py)')
+    s.add_argument('--wide-level', type=int, choices=[1, 2, 3], help='--wide with lower floors: 2 = 12 m or 4 levels, measured 12 m, named 100 m2, '
+                   'commercial 500 m2; 3 = 10 m or 3 levels, measured 10 m (1 is --wide); ids of the lower levels stay the same')
     s.add_argument('--lidar', choices=['prefer', 'fill', 'off'], default='prefer', help='measured heights, roofs and levels from the lidar survey')
     s.add_argument('--lidar-depth', type=int, default=10)
     s.add_argument('--no-wikidata', action='store_true'); s.add_argument('--no-aerial', action='store_true')
