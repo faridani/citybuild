@@ -1,0 +1,184 @@
+"""World conventions, workspace layout and deterministic I/O shared by every citybuild engine.
+
+The engines (citynext, openbuild, streetlib) run as plain scripts with their own folder on sys.path, as they were
+written. Each engine's common.py imports this module, so every path and every geographic constant comes from one
+place: the workspace's citybuild.json (written by `citybuild init`) and two environment variables:
+
+  CITYBUILD_WORKSPACE   the workspace folder (default: the current directory)
+  CITYBUILD_BLENDER     the Blender executable used for renders and Blender-side builds
+
+Coordinates are local linear metres: east = (lon - origin_lon) * east_m_per_degree,
+north = (lat - origin_lat) * north_m_per_degree, up = elevation - vertical_datum_m. Tiles are tile_m squares named
+e[p|m]DDD_n[p|m]DDD by their floor index; the origin is a tile corner.
+"""
+from pathlib import Path
+import datetime, gzip, hashlib, json, math, os, re, time, urllib.parse, urllib.request
+
+WS = Path(os.environ.get('CITYBUILD_WORKSPACE') or '.').resolve()
+ROOT = WS
+
+
+def _load_config():
+    path = WS / 'citybuild.json'
+    if path.exists():
+        return json.loads(path.read_text(encoding='utf-8'))
+    return {}
+
+
+CONFIG = _load_config()
+WORLD = CONFIG.get('world', {})
+
+# Workspace layout. Everything a run writes stays under the workspace.
+RAW = WS / 'downloads' / 'city'
+if os.environ.get('CITY_SNAPSHOT'):
+    snapshot = os.environ['CITY_SNAPSHOT']
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', snapshot):
+        raise ValueError('CITY_SNAPSHOT must be a simple name')
+    RAW = RAW / 'Snapshots' / snapshot
+LIDAR_CACHE = WS / 'downloads' / 'lidar'
+POLYHAVEN = WS / 'downloads' / 'polyhaven'
+DATA = WS / 'data'
+NEXT = WS / 'city'           # tile packages plus Kit/, Evidence/, Logs/, Data/Lidar/, .cache/
+ART = NEXT
+LIBRARY = WS / 'library'     # instance library (street furniture, trees, signs) used by tile instances
+STREETLIB = WS / 'street-library'   # detailed vehicles, trees, transit and furniture for renders and surveys
+LANDMARKS = WS / 'landmarks' # landmark packages (OpenBuild output installed here is cut out of generated tiles)
+TEXTURES = WS / 'textures'   # CC0 surface maps for renders
+REPORTS = WS / 'reports'
+TMP = WS / 'tmp'
+
+# Geographic constants (San Francisco's by default, so data made before citybuild still lines up).
+LAT = float(WORLD.get('origin_lat', 37.7596))
+LON = float(WORLD.get('origin_lon', -122.4269))
+EAST = float(WORLD.get('east_m_per_degree', 88020.0))
+NORTH = float(WORLD.get('north_m_per_degree', 111000.0))
+DATUM = float(WORLD.get('vertical_datum_m', 20.0))
+TILE = int(WORLD.get('tile_m', 500))
+BOUNDS = tuple(int(v) for v in WORLD.get('bounds_m', (-8500, -6000, 7500, 8500)))
+SERVICE = CONFIG.get('sources', {}).get('elevation', {}).get(
+    'service', 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer')
+UA = 'citybuild/0.1 (open-data city model builder; cached single-client requests)'
+
+# Optional protected square [-P, P] x [-P, P] around the origin: a hand-made world that generated geometry must stay
+# out of, joined to the city through LEGACY_TERRAIN's 5 m elevation grid. Off (0) unless a city config asks for it.
+PROT = float(WORLD.get('protected_square_m', 0) or 0)
+LEGACY_TERRAIN = (WS / WORLD['legacy_terrain']) if WORLD.get('legacy_terrain') else None
+LEGACY_OSM = (WS / WORLD['legacy_osm']) if WORLD.get('legacy_osm') else None
+LEGACY_TILES = WS / 'legacy-tiles'
+
+BLENDER = os.environ.get('CITYBUILD_BLENDER') or CONFIG.get('blender') or 'blender'
+
+
+def protected_box():
+    """The protected square as a shapely polygon (empty when there is none)."""
+    from shapely.geometry import Polygon, box
+    return box(-PROT, -PROT, PROT, PROT) if PROT > 0 else Polygon()
+
+
+def sha_or_none(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest() if path and Path(path).exists() else None
+
+
+def xy(lon, lat): return ((lon - LON) * EAST, (lat - LAT) * NORTH)
+def ll(x, y): return (LON + x / EAST, LAT + y / NORTH)
+def tile_id(i, j): return f'e{"p" if i >= 0 else "m"}{abs(i):03d}_n{"p" if j >= 0 else "m"}{abs(j):03d}'
+
+
+def tile_ij(name):
+    a, b = name.split('_')
+    return (int(a[2:]) * (1 if a[1] == 'p' else -1), int(b[2:]) * (1 if b[1] == 'p' else -1))
+
+
+def tile_at(lat, lon):
+    x, y = xy(lon, lat)
+    return tile_id(math.floor(x / TILE), math.floor(y / TILE))
+
+
+def pilot():
+    """A small default tile set: the tiles around the origin plus the config's sample places."""
+    out = {tile_id(i, j) for i in range(-3, 3) for j in range(-3, 3) if math.hypot((i + .5) * TILE, (j + .5) * TILE) <= 1250}
+    for place in CONFIG.get('sample_places', []):
+        out.add(tile_at(place['lat'], place['lon']))
+    return sorted(out)
+
+
+def dumps(obj, pretty=False):
+    return json.dumps(obj, ensure_ascii=False, allow_nan=False, sort_keys=True, indent=2 if pretty else None,
+                      separators=None if pretty else (',', ':'))
+
+
+def output_path(path):
+    path = Path(path).resolve()
+    if not (path == WS or WS in path.parents):
+        raise ValueError('citybuild write outside the workspace: ' + str(path))
+    return path
+
+
+def write_json(path, obj, pretty=False):
+    path = output_path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = dumps(obj, pretty).encode('utf-8')
+    if path.suffix == '.gz':
+        data = gzip.compress(data, compresslevel=6, mtime=0)
+    if path.exists() and path.read_bytes() == data:
+        return
+    tmp = path.with_suffix(path.suffix + f'.{os.getpid()}.part')
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def read_json(path):
+    path = Path(path)
+    data = path.read_bytes()
+    if path.suffix == '.gz':
+        data = gzip.decompress(data)
+    return json.loads(data)
+
+
+def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+_last = 0.
+
+
+def fetch(url, path, body=None, retries=5):
+    """An atomic payload plus checksum receipt is the cache unit. No partial reuse; a changed cache is an error."""
+    global _last
+    path = Path(path)
+    receipt = path.with_suffix(path.suffix + '.request.json')
+    request_hash = hashlib.sha256((url + '\n' + (body.decode() if body else '')).encode()).hexdigest()
+    if path.exists() and receipt.exists():
+        r = read_json(receipt)
+        if r.get('request_sha256') == request_hash and r.get('sha256') == sha(path):
+            return path
+        raise RuntimeError(f'Cache changed: {path.name}; use a new CITY_SNAPSHOT rather than silently replacing a snapshot')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for attempt in range(retries):
+        time.sleep(max(0, 1.15 - (time.monotonic() - _last)))
+        _last = time.monotonic()
+        try:
+            req = urllib.request.Request(url, data=body, headers={'User-Agent': UA, 'Accept-Encoding': 'identity'})
+            with urllib.request.urlopen(req, timeout=300) as response:
+                data = response.read()
+                headers = dict(response.headers)
+            if path.suffix == '.json':
+                obj = json.loads(data)
+                if isinstance(obj, dict) and ('error' in obj or 'remark' in obj):
+                    raise RuntimeError(str(obj)[:500])
+            tmp = path.with_suffix(path.suffix + '.part')
+            tmp.write_bytes(data)
+            os.replace(tmp, path)
+            write_json(receipt, {'url': url, 'body': body.decode() if body else None, 'request_sha256': request_hash,
+                                 'sha256': sha(path), 'bytes': len(data),
+                                 'fetched_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                                 'etag': headers.get('ETag'), 'last_modified': headers.get('Last-Modified')}, True)
+            print(f'FETCH {path.relative_to(WS)} {len(data):,} bytes', flush=True)
+            return path
+        except Exception as exc:
+            print(f'RETRY {attempt + 1}/{retries} {path.name}: {exc}', flush=True)
+            if attempt + 1 == retries:
+                raise
+            time.sleep(min(45, 3 * 2 ** attempt))
+
+
+def query(url, params): return url + '?' + urllib.parse.urlencode(params)

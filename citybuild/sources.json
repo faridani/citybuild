@@ -1,0 +1,90 @@
+{
+  "schema": "citybuild-sources/1",
+  "note": "Open data citybuild reads, or can read, to build a city. Each workspace caches every response with a receipt (URL, time, SHA-256). Cities lists the built-in configs that use a source; '*' means any city.",
+  "sources": [
+    {
+      "name": "OpenStreetMap (Overpass API)",
+      "url": "https://www.openstreetmap.org/ (queries: https://overpass-api.de/api/interpreter)",
+      "licence": "ODbL 1.0; attribution: (c) OpenStreetMap contributors",
+      "used_for": "streets and their lanes, widths, surfaces and signals; buildings and building:part (3D massing for OpenBuild); parks, landuse, water, coastline; trees, street furniture, transit routes; the county boundary",
+      "cities": ["*"]
+    },
+    {
+      "name": "USGS 3DEP elevation (3DEPElevation ImageServer)",
+      "url": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer",
+      "licence": "Public domain (US Government work)",
+      "used_for": "the 2 m terrain grid under every road, building and park",
+      "cities": ["*"]
+    },
+    {
+      "name": "USGS Elevation Point Query Service",
+      "url": "https://epqs.nationalmap.gov/v1/json",
+      "licence": "Public domain (US Government work)",
+      "used_for": "spot heights that the data validation compares with the grid",
+      "cities": ["*"]
+    },
+    {
+      "name": "USGS 3DEP lidar point cloud, CA_SanFrancisco_1_B23 (Entwine Point Tiles on AWS)",
+      "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/",
+      "licence": "Public domain (US Government work)",
+      "used_for": "measured roofs: gable or flat, ridge axis, eave and ridge heights, per building (citybuild lidar)",
+      "cities": ["san-francisco"]
+    },
+    {
+      "name": "DataSF: Building Footprints (ynuv-fyni)",
+      "url": "https://data.sfgov.org/d/ynuv-fyni",
+      "licence": "PDDL 1.0",
+      "used_for": "footprints with the city's 2010 lidar median and maximum roof heights and ground elevation",
+      "cities": ["san-francisco"]
+    },
+    {
+      "name": "DataSF: Assessor Historical Secured Property Tax Rolls (wv5m-vpq2), latest closed roll",
+      "url": "https://data.sfgov.org/d/wv5m-vpq2",
+      "licence": "PDDL 1.0",
+      "used_for": "year built, storeys and use per parcel (building characteristics only; no owner, sale or value fields are requested), which choose a building's architectural style",
+      "cities": ["san-francisco"]
+    },
+    {
+      "name": "DataSF: Land Use 2023 (fdfd-xptc)",
+      "url": "https://data.sfgov.org/d/fdfd-xptc",
+      "licence": "PDDL 1.0",
+      "used_for": "residential, retail and industrial use per parcel: shop fronts and facade style",
+      "cities": ["san-francisco"]
+    },
+    {
+      "name": "DataSF: Street Tree List (tkzw-k3nq)",
+      "url": "https://data.sfgov.org/d/tkzw-k3nq",
+      "licence": "PDDL 1.0",
+      "used_for": "street trees with species and trunk size",
+      "cities": ["san-francisco"]
+    },
+    {
+      "name": "DataSF: Muni routes (9exe-acju) and stops (i28k-bkz6)",
+      "url": "https://data.sfgov.org/d/9exe-acju , https://data.sfgov.org/d/i28k-bkz6",
+      "licence": "PDDL 1.0",
+      "used_for": "transit lines, stops and shelters",
+      "cities": ["san-francisco"]
+    },
+    {
+      "name": "Poly Haven (surface textures asphalt_02, white_stucco_02, leafy_grass, grass_ground; model tree_small_02)",
+      "url": "https://polyhaven.com (API: https://api.polyhaven.com)",
+      "licence": "CC0 1.0",
+      "used_for": "render surface detail and one broadleaf instance tree (citybuild assets)",
+      "cities": ["*"]
+    },
+    {
+      "name": "Overture Maps Foundation (buildings, places categories)",
+      "url": "https://overturemaps.org/",
+      "licence": "ODbL 1.0 / CDLA Permissive 2.0 depending on theme",
+      "used_for": "not read yet; a natural source of footprints and heights for cities without a civic open-data portal",
+      "cities": []
+    },
+    {
+      "name": "Microsoft Global ML Building Footprints",
+      "url": "https://github.com/microsoft/GlobalMLBuildingFootprints",
+      "licence": "ODbL 1.0",
+      "used_for": "not read yet; footprints where OpenStreetMap is sparse",
+      "cities": []
+    }
+  ]
+}

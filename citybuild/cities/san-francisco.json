@@ -1,0 +1,441 @@
+{
+  "schema": "citybuild-config/1",
+  "city": "San Francisco",
+  "description": "The City and County of San Francisco with Yerba Buena Island and the Golden Gate and Bay Bridge corridors, on 500 m tiles around Dolores Park.",
+  "world": {
+    "origin_lat": 37.7596,
+    "origin_lon": -122.4269,
+    "east_m_per_degree": 88020.0,
+    "north_m_per_degree": 111000.0,
+    "vertical_datum_m": 20.0,
+    "tile_m": 500,
+    "bounds_m": [
+      -8500,
+      -6000,
+      7500,
+      8500
+    ],
+    "protected_square_m": 0
+  },
+  "sources": {
+    "civic": {
+      "domain": "data.sf.gov",
+      "datasets": {
+        "buildings": {
+          "id": "ynuv-fyni",
+          "select": "sf16_bldgid,mblr,hgt_median_m,hgt_maxcm,gnd_min_m,shape",
+          "order": "sf16_bldgid"
+        },
+        "landuse": {
+          "id": "fdfd-xptc",
+          "select": "the_geom,mapblklot,restype,res,resunits,landuse,retail,pdr,mips,cie",
+          "order": "mapblklot"
+        },
+        "assessor": {
+          "id": "wv5m-vpq2",
+          "select": "parcel_number,year_property_built,number_of_stories,use_definition,property_class_code_definition,property_area,assessor_neighborhood,the_geom,closed_roll_year",
+          "order": "parcel_number",
+          "latest_of": "closed_roll_year"
+        },
+        "trees": {
+          "id": "tkzw-k3nq",
+          "select": "treeid,species,mapdbh,dbhrange,plotsize,latitude,longitude,planttype",
+          "order": "treeid"
+        },
+        "routes": {
+          "id": "9exe-acju",
+          "select": "*",
+          "order": "objectid"
+        },
+        "stops": {
+          "id": "i28k-bkz6",
+          "select": "objectid,stopid,stopname,latitude,longitude,orientation,shelter,serviceplanningstoptype",
+          "order": "objectid"
+        }
+      }
+    },
+    "osm": {
+      "overpass": "https://overpass-api.de/api/interpreter",
+      "grid": 4,
+      "boundary": {
+        "name": "San Francisco",
+        "admin_level": 6
+      }
+    },
+    "elevation": {
+      "service": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer",
+      "check_points": [
+        {
+          "name": "Dolores",
+          "lat": 37.7596,
+          "lon": -122.4269
+        },
+        {
+          "name": "TwinPeaks",
+          "lat": 37.7544,
+          "lon": -122.4477
+        },
+        {
+          "name": "Sunset",
+          "lat": 37.7535,
+          "lon": -122.495
+        },
+        {
+          "name": "Sutro",
+          "lat": 37.758,
+          "lon": -122.4533
+        },
+        {
+          "name": "OceanBeach",
+          "lat": 37.7694,
+          "lon": -122.509
+        },
+        {
+          "name": "GGPark",
+          "lat": 37.7695,
+          "lon": -122.479
+        },
+        {
+          "name": "Richmond",
+          "lat": 37.7813,
+          "lon": -122.483
+        },
+        {
+          "name": "Presidio",
+          "lat": 37.799,
+          "lon": -122.467
+        },
+        {
+          "name": "GGsouth",
+          "lat": 37.8075,
+          "lon": -122.475
+        },
+        {
+          "name": "GGnorth",
+          "lat": 37.8324,
+          "lon": -122.4808
+        },
+        {
+          "name": "Marina",
+          "lat": 37.802,
+          "lon": -122.438
+        },
+        {
+          "name": "Lombard",
+          "lat": 37.8021,
+          "lon": -122.4187
+        },
+        {
+          "name": "Telegraph",
+          "lat": 37.8024,
+          "lon": -122.4058
+        },
+        {
+          "name": "Financial",
+          "lat": 37.7952,
+          "lon": -122.4028
+        },
+        {
+          "name": "Ferry",
+          "lat": 37.7955,
+          "lon": -122.3937
+        },
+        {
+          "name": "YBI",
+          "lat": 37.81,
+          "lon": -122.365
+        },
+        {
+          "name": "Potrero",
+          "lat": 37.758,
+          "lon": -122.399
+        },
+        {
+          "name": "Bayview",
+          "lat": 37.7325,
+          "lon": -122.389
+        },
+        {
+          "name": "McLaren",
+          "lat": 37.72,
+          "lon": -122.419
+        },
+        {
+          "name": "LakeMerced",
+          "lat": 37.72,
+          "lon": -122.493
+        }
+      ]
+    },
+    "lidar": {
+      "ept": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/"
+    }
+  },
+  "domain": {
+    "land_lat": 37.7596,
+    "land_lon": -122.4269,
+    "admin_level": 6,
+    "islands": [
+      {
+        "name": "Yerba Buena Island",
+        "lat": 37.81,
+        "lon": -122.365,
+        "max_area_km2": 5
+      }
+    ],
+    "bridges": [
+      {
+        "id": "golden-gate",
+        "name": "Golden Gate Bridge",
+        "highway": "*",
+        "name_contains": "Golden Gate Bridge",
+        "corridor_m": 100,
+        "landfall": {
+          "lat": 37.834,
+          "lon": -122.481,
+          "max_area_km2": 30
+        }
+      },
+      {
+        "id": "bay-bridge-west",
+        "name": "San Francisco-Oakland Bay Bridge west span",
+        "highway": "motorway",
+        "bridge": "yes",
+        "bridge_name_contains": "Bay Bridge",
+        "west_of_lon": -122.365,
+        "corridor_m": 100
+      }
+    ],
+    "clip_north_m": 6200,
+    "scope_checks": [
+      {
+        "name": "Yerba Buena Island",
+        "lat": 37.809,
+        "lon": -122.365
+      },
+      {
+        "name": "Golden Gate north end",
+        "lat": 37.8324,
+        "lon": -122.4794
+      },
+      {
+        "name": "Presidio",
+        "lat": 37.799,
+        "lon": -122.466
+      },
+      {
+        "name": "Golden Gate Park",
+        "lat": 37.7694,
+        "lon": -122.4862
+      },
+      {
+        "name": "Southern peninsula",
+        "lat": 37.709,
+        "lon": -122.45
+      }
+    ]
+  },
+  "landmarks": [
+    {
+      "name": "Golden Gate Bridge",
+      "lat": 37.8199,
+      "lon": -122.4783,
+      "radius_m": 1700,
+      "bridge": "golden-gate"
+    },
+    {
+      "name": "San Francisco-Oakland Bay Bridge west span",
+      "lat": 37.8016,
+      "lon": -122.3791,
+      "radius_m": 1500,
+      "bridge": "bay-bridge-west"
+    },
+    {
+      "name": "Coit Tower",
+      "lat": 37.8024,
+      "lon": -122.4058,
+      "radius_m": 30
+    },
+    {
+      "name": "Transamerica Pyramid",
+      "lat": 37.7952,
+      "lon": -122.4028,
+      "radius_m": 65
+    },
+    {
+      "name": "Salesforce Tower",
+      "lat": 37.7899,
+      "lon": -122.3966,
+      "radius_m": 65
+    },
+    {
+      "name": "Ferry Building",
+      "lat": 37.7955,
+      "lon": -122.3937,
+      "radius_m": 100
+    },
+    {
+      "name": "San Francisco City Hall",
+      "lat": 37.7793,
+      "lon": -122.4193,
+      "radius_m": 110
+    },
+    {
+      "name": "Palace of Fine Arts",
+      "lat": 37.8029,
+      "lon": -122.4484,
+      "radius_m": 100
+    },
+    {
+      "name": "Sutro Tower",
+      "lat": 37.7552,
+      "lon": -122.4528,
+      "radius_m": 90
+    },
+    {
+      "name": "Grace Cathedral",
+      "lat": 37.7918,
+      "lon": -122.413,
+      "radius_m": 70
+    },
+    {
+      "name": "Saints Peter and Paul Church",
+      "lat": 37.8003,
+      "lon": -122.4102,
+      "radius_m": 45
+    },
+    {
+      "name": "Conservatory of Flowers",
+      "lat": 37.7727,
+      "lon": -122.4602,
+      "radius_m": 70
+    },
+    {
+      "name": "de Young Museum",
+      "lat": 37.7715,
+      "lon": -122.4687,
+      "radius_m": 100
+    },
+    {
+      "name": "California Academy of Sciences",
+      "lat": 37.7699,
+      "lon": -122.4661,
+      "radius_m": 110
+    }
+  ],
+  "sample_places": [
+    {
+      "name": "Financial District",
+      "lat": 37.7952,
+      "lon": -122.4028
+    },
+    {
+      "name": "Russian Hill",
+      "lat": 37.8021,
+      "lon": -122.4187
+    },
+    {
+      "name": "Outer Sunset",
+      "lat": 37.7535,
+      "lon": -122.495
+    },
+    {
+      "name": "Alamo Square",
+      "lat": 37.7763,
+      "lon": -122.4328
+    },
+    {
+      "name": "Ferry Building",
+      "lat": 37.7955,
+      "lon": -122.3937
+    }
+  ],
+  "trial_tiles": [
+    "ep000_np001",
+    "em012_nm002",
+    "ep004_np007",
+    "em002_np003"
+  ],
+  "budget": {
+    "near_triangles": 1500000,
+    "exception_triangles": 2000000,
+    "far_triangles": 20000,
+    "detail_selected": [
+      "em001_nm003",
+      "em003_nm010",
+      "em003_np006",
+      "em004_np003",
+      "em004_np006",
+      "em007_np000",
+      "em007_np004",
+      "em008_np003",
+      "em009_np005",
+      "em010_np004",
+      "ep000_nm003",
+      "ep000_nm004"
+    ],
+    "yard_tiles": [
+      "em001_nm003",
+      "em003_np006",
+      "em004_np006",
+      "em007_np000",
+      "em007_np004",
+      "em010_np004",
+      "ep000_nm003",
+      "ep000_nm004"
+    ],
+    "note": "Per-tile triangle budgets from the original real-time use; the listed tiles were measured as needing trimmed facade detail."
+  },
+  "overview_districts": [
+    {
+      "name": "alamo",
+      "bounds_m": [
+        -1400,
+        1100,
+        400,
+        2900
+      ],
+      "title": "Alamo Square"
+    },
+    {
+      "name": "financial",
+      "bounds_m": [
+        1300,
+        3200,
+        3100,
+        5000
+      ],
+      "title": "Financial District / Telegraph Hill"
+    },
+    {
+      "name": "lombard",
+      "bounds_m": [
+        -200,
+        4100,
+        1500,
+        5600
+      ],
+      "title": "Russian Hill / Lombard Street"
+    },
+    {
+      "name": "sunset",
+      "bounds_m": [
+        -7000,
+        -1700,
+        -4800,
+        500
+      ],
+      "title": "Outer Sunset"
+    },
+    {
+      "name": "waterfront",
+      "bounds_m": [
+        1700,
+        2700,
+        4000,
+        4800
+      ],
+      "title": "Embarcadero / Ferry Building"
+    }
+  ]
+}

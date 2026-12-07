@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Workspaces and everything a run downloads or makes (keep them outside the repository)
+/workspace*/
+/work/
+*.part
+*.blend1
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
