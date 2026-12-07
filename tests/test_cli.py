@@ -1,0 +1,68 @@
+"""Smoke tests that need no network, no Blender and no downloaded data."""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from citybuild import config as C
+from citybuild import cli
+
+ENGINE = Path(__file__).resolve().parents[1] / 'citybuild' / 'engine'
+
+
+class Config(unittest.TestCase):
+    def test_city_configs_load(self):
+        cities = C.city_configs()
+        self.assertIn('san-francisco', cities)
+        cfg = C.load_city('san-francisco')
+        self.assertEqual(cfg['world']['tile_m'], 500)
+        self.assertEqual(cfg['world']['protected_square_m'], 0)
+
+    def test_init_limits_bounds_to_whole_tiles(self):
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d) / 'ws'
+            cfg = C.init(ws, 'san-francisco', around=(37.7763, -122.4328, 1000))
+            b = cfg['world']['bounds_m']
+            self.assertTrue(all(v % 500 == 0 for v in b))
+            self.assertEqual((b[2] - b[0], b[3] - b[1]), (2500, 2500))
+            self.assertTrue((ws / 'citybuild.json').exists())
+
+    def test_tile_names_round_trip(self):
+        for i, j in [(0, 0), (-1, 3), (12, -7)]:
+            self.assertEqual(C.tile_ij(C.tile_id(i, j)), (i, j))
+
+    def test_parser_knows_every_stage(self):
+        p = cli.parser()
+        for cmd in ['init', 'fetch', 'prepare', 'kit', 'assets', 'palms', 'library', 'streetlib', 'lidar', 'generate',
+                    'render', 'survey', 'openbuild', 'overview', 'run', 'status', 'sources', 'cities']:
+            self.assertTrue(p.parse_known_args([cmd, 'x'] if cmd == 'init' else [cmd])[0].func)
+
+    def test_sources_catalogue(self):
+        cat = json.loads((Path(cli.__file__).parent / 'sources.json').read_text(encoding='utf-8'))
+        self.assertTrue(all({'name', 'url', 'licence', 'used_for'} <= set(s) for s in cat['sources']))
+
+
+class Engine(unittest.TestCase):
+    def test_world_reads_the_workspace_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            cfg = C.load_city('san-francisco')
+            cfg['world']['tile_m'] = 250
+            (ws / 'citybuild.json').write_text(json.dumps(cfg))
+            code = ('import sys;sys.path.insert(0,r"%s");import world;'
+                    'print(world.TILE, world.PROT, world.tile_at(37.7763,-122.4328))' % ENGINE)
+            out = subprocess.run([sys.executable, '-c', code], env={'CITYBUILD_WORKSPACE': str(ws), 'SYSTEMROOT': __import__('os').environ.get('SYSTEMROOT', '')},
+                                 capture_output=True, text=True, check=True).stdout.split()
+            self.assertEqual(out[:2], ['250', '0.0'])
+            self.assertEqual(out[2], 'em003_np007')
+
+    def test_engine_modules_compile(self):
+        import py_compile
+        for path in ENGINE.rglob('*.py'):
+            py_compile.compile(str(path), doraise=True, cfile=str(Path(tempfile.gettempdir()) / 'citybuild-compile.pyc'))
+
+
+if __name__ == '__main__':
+    unittest.main()
