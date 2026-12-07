@@ -139,12 +139,19 @@ def cmd_fetch(a):
         raise SystemExit('fetch: a source failed; re-run to resume (cached responses are kept)')
 
 
+PREPARE_STEPS = ['elevation', 'vectors', 'style-plan']
+
+
 def cmd_prepare(a):
     ctx = Context(a)
-    ctx.step('prepare-elevation', python(CITYNEXT / 'reduce.py', 'elevation'))
-    ctx.step('prepare-vectors', python(CITYNEXT / 'reduce.py', 'vectors'))
-    ctx.step('prepare-style-plan', [sys.executable, '-B', '-c',
-                                    f'import sys;sys.path.insert(0,r"{CITYNEXT}");from a2_architecture import style_plan;style_plan()'])
+    steps = a.only or PREPARE_STEPS
+    if 'elevation' in steps:
+        ctx.step('prepare-elevation', python(CITYNEXT / 'reduce.py', 'elevation'))
+    if 'vectors' in steps:
+        ctx.step('prepare-vectors', python(CITYNEXT / 'reduce.py', 'vectors'))
+    if 'style-plan' in steps:
+        ctx.step('prepare-style-plan', [sys.executable, '-B', '-c',
+                                        f'import sys;sys.path.insert(0,r"{CITYNEXT}");from a2_architecture import style_plan;style_plan()'])
     if a.checks:
         ctx.step('prepare-validate', python(CITYNEXT / 'validate.py', 'data'))
         ctx.step('prepare-audit', python(CITYNEXT / 'audit.py'))
@@ -565,6 +572,8 @@ def parser():
 
     s = sub.add_parser('prepare', help='reduce the downloads into the elevation grid, tile data and style plan')
     s.add_argument('--checks', action='store_true', help='also run the data validation and engineering audit')
+    s.add_argument('--only', nargs='+', choices=PREPARE_STEPS,
+                   help='only these steps (the elevation grid alone keeps the tile data and the heights lidar wrote into it)')
     s.set_defaults(func=cmd_prepare)
 
     s = sub.add_parser('kit', help='build the facade kit (windows, bays, cornices, ... in 19 styles; pure Python)'); s.set_defaults(func=cmd_kit)

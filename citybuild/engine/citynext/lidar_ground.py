@@ -7,8 +7,9 @@ the elevation grid inside the tile is replaced by the survey's ground median whe
 surface stands within 0.3 m of the ground: streets, yards, parks; never under buildings or trees), the sample lies on land
 at least 2 m inside the coastline (data/coverage.geojson: over water the survey's ground is only filled in from the shore)
 and the two agree within --max-step metres. Elsewhere the elevation service's grid stays. The first run keeps the original
-grid as data/elevation-cm.service.npy and every run starts from it, so running again is safe; the grid is replaced
-atomically, so a generator reading the old one keeps it."""
+grid as data/elevation-cm.service.npy and every run starts from it, so running again is safe (`prepare` writes a new
+service grid and drops the copy); the grid is replaced atomically, so a generator reading the old one keeps it. Ground
+more than 327.67 m from the datum moves an int16 grid to int32."""
 import argparse
 import glob
 import os
@@ -61,15 +62,20 @@ def main():
         openness = np.max([dsm[r0 + a_, c0 + b_] - dtm[r0 + a_, c0 + b_] for a_ in (0, 1) for b_ in (0, 1)], axis=0)
         old = grid[np.ix_(jj, ii)].astype(float) / 100
         ok = (openness < .3) & (old > -327) & (np.abs(z - old) < a.max_step) & shapely.contains_xy(land, X, Y)
-        new = np.where(ok, np.rint(z * 100), grid[np.ix_(jj, ii)]).astype('<i2')
+        new = np.where(ok, np.rint(z * 100), grid[np.ix_(jj, ii)])
+        if grid.dtype == np.int16 and (new.max() > 32767 or new.min() < -32767):
+            # Ground more than 327.67 m from the datum does not fit int16 (cast, it would wrap to a pit 650 m deep):
+            # the grid becomes int32, as reduce.py stores a grid with such ground.
+            grid = grid.astype('<i4')
         if ok.any():
             differences.append(np.abs(z - old)[ok])
-        grid[np.ix_(jj, ii)] = new
+        grid[np.ix_(jj, ii)] = new.astype(grid.dtype)
         replaced += int(ok.sum()); tiles += 1
     tmp = path.with_name('elevation-cm.tmp.npy')
     np.save(tmp, grid, allow_pickle=False)
     os.replace(tmp, path)
     meta = read_json(DATA / 'elevation.json')
+    meta['dtype'] = 'little-endian ' + str(grid.dtype)
     diff = np.concatenate(differences) if differences else np.zeros(1)
     meta['lidar_ground'] = {'tiles': tiles, 'samples_replaced': replaced, 'median_change_m': round(float(np.median(diff)), 3),
                             'p95_change_m': round(float(np.percentile(diff, 95)), 3), 'rule': f'open ground (surface within 0.3 m of ground) on land 2 m inside the coastline, within {a.max_step} m of the service grid',

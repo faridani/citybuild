@@ -21,7 +21,9 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    of Overpass jobs plus the county boundary and hydrants, USGS 3DEP elevation as 2 km TIFF blocks at 2 m, the image
    service's catalogue and point-query spot heights. Cached with receipts in `downloads/city/`.
 2. **prepare** (`citynext/reduce.py elevation|vectors`, `a2_architecture.style_plan`): the 2 m elevation grid
-   (`data/elevation-cm.npy`); land and domain coverage from the coastline, islands (a point on each, or with
+   (`data/elevation-cm.npy`, centimetres over the datum: int16, or int32 when the ground rises more than 327.67 m above
+   the datum, as the East Bay hills do; `--only elevation` remakes the grid alone and drops an earlier lidar ground merge,
+   so `lidar --ground` runs again); land and domain coverage from the coastline, islands (a point on each, or with
    `domain.coastline_islands` every piece the coastline draws as land: land lies left of an OSM coastline), county
    boundary and bridge corridors; every feature normalised into local metres and partitioned into 500 m tiles with a 100 m halo
    (`data/Tiles/<tile>.json.gz`, layers `roads`, `controls`, `buildings`, `parcels`, `landcover`, `trees`, `furniture`,
@@ -51,7 +53,8 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    without a height survey) writes each measured building's height into every tile that holds it and makes the style
    plan again (`lidar_heights.py`). A config may list several lidar collections; each tile reads the ones whose index
    nodes at the requested depth cover it. `--ground` then merges the survey's open ground (surface within 0.3 m of
-   the ground) into the elevation grid (`lidar_ground.py`; the service grid is kept as `elevation-cm.service.npy`).
+   the ground) into the elevation grid (`lidar_ground.py`; the service grid is kept as `elevation-cm.service.npy`; ground
+   beyond int16's range moves the grid to int32).
 6. **aerial** (`aerial.py`, `aerial_kit.py`): one colour per roof from public-domain orthoimagery (USGS NAIP Plus): the
    median of the roof's sunlit, non-foliage pixels, snapped in CIE Lab to one of 12 muted roof swatches. Writes
    `city/Data/Aerial/<tile>.json.gz`; part of the cache key. No image pixel goes into a mesh or texture.

@@ -8,6 +8,12 @@ def hashed(value):return hashlib.sha256(dumps(value).encode()).hexdigest()
 @functools.lru_cache(maxsize=1)
 def plan():return read_json(DATA/'a2-style-plan.json.gz')['buildings']
 def code(*files):return {p:sha(HERE/p) for p in files}
+def heights(window):
+    # The same heights give the same digest whether the grid is stored as int16 or as int32 (a city rising more than
+    # 327.67 m over its datum), so moving a grid to int32 re-keys only the tiles whose heights changed.
+    window=np.asarray(window)
+    if window.dtype!=np.int16 and (not window.size or (window.min()>=-32768 and window.max()<=32767)):window=window.astype('<i2')
+    return hashlib.sha256(window.tobytes()).hexdigest()
 def fingerprint(name,assets=None):
     data=read_json(DATA/'Tiles'/(name+'.json.gz'));layers=data['layers'];bounds=data['bounds_m'];core=box(*bounds);buildings=layers.get('buildings',[]);roads=layers.get('roads',[])
     # Elevation dependency includes the full geometry of source features used by
@@ -25,7 +31,7 @@ def fingerprint(name,assets=None):
         cuts.append({p.name:sha(p) for p in [path,path.parent/'roads.json.gz',path.parent/'landmark.json',path.parent/'surfaces-collision.glb.gz'] if p.exists()})
     stages['landmarks']=code('a3_landmarks.py') if cuts else {}
     kit=read_json(NEXT/'Kit/catalogue.json')['assets'];used={key:[lod['sha256'] for lod in kit[key]['lods']] for key in sorted(assets or [])}
-    inputs={'source':sha(DATA/'Tiles'/(name+'.json.gz')),'local_elevation':hashlib.sha256(grid[y0:y1,x0:x1].tobytes()).hexdigest(),'elevation_window':[x0,y0,x1,y1],'coverage':hashed(local_coverage),'legacy':sha(LEGACY_TERRAIN) if PROT>0 and LEGACY_TERRAIN and lo[0]<PROT+40 and hi[0]>-PROT-40 and lo[1]<PROT+40 and hi[1]>-PROT-40 else None,'styles':hashed({f['id']:plan().get(f['id']) for f in buildings}),'landmarks':cuts,'kit_assets':used}
+    inputs={'source':sha(DATA/'Tiles'/(name+'.json.gz')),'local_elevation':heights(grid[y0:y1,x0:x1]),'elevation_window':[x0,y0,x1,y1],'coverage':hashed(local_coverage),'legacy':sha(LEGACY_TERRAIN) if PROT>0 and LEGACY_TERRAIN and lo[0]<PROT+40 and hi[0]>-PROT-40 and lo[1]<PROT+40 and hi[1]>-PROT-40 else None,'styles':hashed({f['id']:plan().get(f['id']) for f in buildings}),'landmarks':cuts,'kit_assets':used}
     lidar=NEXT/'Data/Lidar'/(name+'.json.gz')
     if lidar.exists():inputs['lidar_roofs']=sha(lidar)
     aerial=NEXT/'Data/Aerial'/(name+'.json.gz')
