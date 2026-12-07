@@ -58,6 +58,20 @@ class Engine(unittest.TestCase):
             self.assertEqual(out[:2], ['250', '0.0'])
             self.assertEqual(out[2], 'em003_np007')
 
+    def test_older_layout_paths_resolve_through_the_folder_map(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as other:
+            ws = Path(d)
+            (Path(other) / 'park').mkdir()
+            (Path(other) / 'park' / 'cut.geojson').write_text('{}')
+            cfg = C.load_city('san-francisco')
+            cfg['paths'] = {'landmarks': other}
+            (ws / 'citybuild.json').write_text(json.dumps(cfg))
+            code = ('import sys;sys.path.insert(0,r"%s");import world;'
+                    'p=world.absolute("ArtSource/Landmarks/park/cut.geojson");print(p.exists(), world.rel(p))' % ENGINE)
+            out = subprocess.run([sys.executable, '-c', code], env={'CITYBUILD_WORKSPACE': str(ws), 'SYSTEMROOT': __import__('os').environ.get('SYSTEMROOT', '')},
+                                 capture_output=True, text=True, check=True).stdout.split()
+            self.assertEqual(out, ['True', 'landmarks/park/cut.geojson'])
+
     def test_engine_modules_compile(self):
         import py_compile
         for path in ENGINE.rglob('*.py'):
