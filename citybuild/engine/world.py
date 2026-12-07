@@ -95,15 +95,27 @@ def rel(path):
     return path.as_posix()
 
 
+# Packages made by the tools citybuild grew out of record paths in that project's folder layout; read them through the
+# matching workspace roles.
+LEGACY_LAYOUT = [('ArtSource/City/Next/', 'city'), ('ArtSource/Landmarks/', 'landmarks'), ('ArtSource/CityLibrary/', 'street-library'),
+                 ('ArtSource/City/Library/', 'library'), ('ArtSource/SurfaceDetail/', 'textures'), ('ArtSource/PolyHaven/', 'downloads/polyhaven'),
+                 ('Data/City/', 'data'), ('Tools/Downloads/City/', 'downloads/city')]
+
+
 def absolute(recorded):
-    """The path a rel() string names."""
+    """The path a rel() string names (or a path recorded in the older project layout, see LEGACY_LAYOUT)."""
     recorded = str(recorded)
     if Path(recorded).is_absolute():
         return Path(recorded)
     for role in sorted(PATHS, key=len, reverse=True):
         if recorded == role or recorded.startswith(role + '/'):
             return PATHS[role] / recorded[len(role) + 1:]
-    return WS / recorded
+    path = WS / recorded
+    if not path.exists():
+        for prefix, role in LEGACY_LAYOUT:
+            if recorded.startswith(prefix):
+                return _role(role) / recorded[len(prefix):]
+    return path
 
 
 def protected_box():
