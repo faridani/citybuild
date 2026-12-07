@@ -4,11 +4,14 @@ python -B citybuild/engine/citynext/lidar_ground.py [--max-step 1.5]
 
 For every tile with cached lidar grids (f6_lidar.py, grid3-<tile>-d<depth>.npz in downloads/lidar), each 2 m sample of
 the elevation grid inside the tile is replaced by the survey's ground median where the ground is open there (the
-surface stands within 0.3 m of the ground: streets, yards, parks; never under buildings or trees) and the two agree
-within --max-step metres. Elsewhere the elevation service's grid stays. The first run keeps the original grid as
-data/elevation-cm.service.npy and every run starts from it, so running again is safe."""
+surface stands within 0.3 m of the ground: streets, yards, parks; never under buildings or trees), the sample lies on land
+at least 2 m inside the coastline (data/coverage.geojson: over water the survey's ground is only filled in from the shore)
+and the two agree within --max-step metres. Elsewhere the elevation service's grid stays. The first run keeps the original
+grid as data/elevation-cm.service.npy and every run starts from it, so running again is safe; the grid is replaced
+atomically, so a generator reading the old one keeps it."""
 import argparse
 import glob
+import os
 import sys
 import time
 from pathlib import Path
@@ -30,6 +33,10 @@ def main():
         keep.write_bytes(path.read_bytes())
     grid = np.load(keep).copy()
     x0, y0, x1, y1 = BOUNDS
+    import shapely
+    from shapely.geometry import shape
+    land = shapely.make_valid(shape(read_json(DATA / 'coverage.geojson')['features'][0]['geometry'])).buffer(-2.)
+    shapely.prepare(land)
     replaced = 0; tiles = 0; differences = []
     for g in sorted(glob.glob(str(LIDAR_CACHE / 'grid3-*-d*.npz'))):
         name = Path(g).name.split('-')[1]
@@ -53,17 +60,19 @@ def main():
         z = (dtm[r0, c0] * (1 - fu) * (1 - fv) + dtm[r0, c0 + 1] * fu * (1 - fv) + dtm[r0 + 1, c0 + 1] * fu * fv + dtm[r0 + 1, c0] * (1 - fu) * fv)
         openness = np.max([dsm[r0 + a_, c0 + b_] - dtm[r0 + a_, c0 + b_] for a_ in (0, 1) for b_ in (0, 1)], axis=0)
         old = grid[np.ix_(jj, ii)].astype(float) / 100
-        ok = (openness < .3) & (old > -327) & (np.abs(z - old) < a.max_step)
+        ok = (openness < .3) & (old > -327) & (np.abs(z - old) < a.max_step) & shapely.contains_xy(land, X, Y)
         new = np.where(ok, np.rint(z * 100), grid[np.ix_(jj, ii)]).astype('<i2')
         if ok.any():
             differences.append(np.abs(z - old)[ok])
         grid[np.ix_(jj, ii)] = new
         replaced += int(ok.sum()); tiles += 1
-    np.save(path, grid, allow_pickle=False)
+    tmp = path.with_name('elevation-cm.tmp.npy')
+    np.save(tmp, grid, allow_pickle=False)
+    os.replace(tmp, path)
     meta = read_json(DATA / 'elevation.json')
     diff = np.concatenate(differences) if differences else np.zeros(1)
     meta['lidar_ground'] = {'tiles': tiles, 'samples_replaced': replaced, 'median_change_m': round(float(np.median(diff)), 3),
-                            'p95_change_m': round(float(np.percentile(diff, 95)), 3), 'rule': f'open ground (surface within 0.3 m of ground), within {a.max_step} m of the service grid',
+                            'p95_change_m': round(float(np.percentile(diff, 95)), 3), 'rule': f'open ground (surface within 0.3 m of ground) on land 2 m inside the coastline, within {a.max_step} m of the service grid',
                             'service_grid': 'data/elevation-cm.service.npy'}
     write_json(DATA / 'elevation.json', meta, True)
     print('LIDAR GROUND', tiles, 'tiles', replaced, 'samples', meta['lidar_ground'], f'{time.time() - t0:.0f} s', flush=True)
