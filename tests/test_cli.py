@@ -29,6 +29,15 @@ class Config(unittest.TestCase):
             self.assertEqual((b[2] - b[0], b[3] - b[1]), (2500, 2500))
             self.assertTrue((ws / 'citybuild.json').exists())
 
+    def test_east_bay_continues_the_san_francisco_frame(self):
+        sf, eb = C.load_city('san-francisco')['world'], C.load_city('east-bay')['world']
+        for k in ('origin_lat', 'origin_lon', 'east_m_per_degree', 'north_m_per_degree', 'vertical_datum_m', 'tile_m'):
+            self.assertEqual(sf[k], eb[k])
+        self.assertTrue(all(v % 500 == 0 for v in eb['bounds_m']))
+        with tempfile.TemporaryDirectory() as d:
+            cfg = C.init(Path(d) / 'ws', 'east-bay', around=(37.8053, -122.2725, 600))
+            self.assertEqual(cfg['sources']['osm']['grid'], [1, 1])
+
     def test_tile_names_round_trip(self):
         for i, j in [(0, 0), (-1, 3), (12, -7)]:
             self.assertEqual(C.tile_ij(C.tile_id(i, j)), (i, j))

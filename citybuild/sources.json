@@ -30,12 +30,13 @@
       ]
     },
     {
-      "name": "USGS 3DEP lidar point cloud, CA_SanFrancisco_1_B23 (Entwine Point Tiles on AWS)",
-      "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/",
+      "name": "USGS 3DEP lidar point clouds (Entwine Point Tiles on AWS): CA_SanFrancisco_1_B23; CA_AlamedaCo_1/2/3_2021",
+      "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/ (one folder per collection)",
       "licence": "Public domain (US Government work)",
       "used_for": "measured roofs (flat, shed, gable, gambrel, hip, pyramid, mansard, or the measured surface), the levels of stepped buildings, tree crowns, unmapped raised structures, the open-ground terrain option and the quality report (citybuild lidar, quality); landmark heights, roof shapes, dome profiles and fit scores, suspension bridge and lattice tower dimensions (citybuild openbuild, structure)",
       "cities": [
-        "san-francisco"
+        "san-francisco",
+        "east-bay"
       ]
     },
     {
@@ -133,6 +134,55 @@
       "url": "https://www.cityjson.org/datasets/",
       "licence": "per dataset (record it with --licence)",
       "used_for": "surveyed building models imported as landmark packages where a city publishes them openly (citybuild import-cityjson)",
+      "cities": []
+    },
+    {
+      "name": "USGS 3DEP lidar point clouds for the Sierra Nevada: CA_SierraNevada_1-14 (2022), CA_PlacerCo_2012, CA_UpperSouthAmerican_Eldorado_2019, CA_CalaverasTuolumne_2011, NV_WestCentralEarthMRI_3/6 (2020)",
+      "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/",
+      "licence": "Public domain (US Government work)",
+      "used_for": "regional mode (planned, docs/regional.md): tree crowns, town heights and roofs, landform terrain from Lake Tahoe to Yosemite",
+      "cities": []
+    },
+    {
+      "name": "USGS NHDPlus High Resolution (hydrography)",
+      "url": "https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer",
+      "licence": "Public domain (US Government work)",
+      "used_for": "regional mode (planned): lakes, rivers and their surface heights",
+      "cities": []
+    },
+    {
+      "name": "LANDFIRE 2024 existing vegetation type, height and cover (LF240 EVT, EVH, EVC)",
+      "url": "https://lfps.usgs.gov/arcgis/rest/services/Landfire_LF240/",
+      "licence": "Public domain (US Government work)",
+      "used_for": "regional mode (planned): ground cover materials and tree density where there is no lidar",
+      "cities": []
+    },
+    {
+      "name": "NLCD land cover and tree canopy cover (MRLC)",
+      "url": "https://www.mrlc.gov/",
+      "licence": "Public domain (US Government work)",
+      "used_for": "regional mode (planned): ground cover and canopy share",
+      "cities": []
+    },
+    {
+      "name": "USGS Geographic Names Information System (GNIS)",
+      "url": "https://edits.nationalmap.gov/arcgis/rest/services/GNIS/MapServer",
+      "licence": "Public domain (US Government work)",
+      "used_for": "regional mode (planned): names of peaks, lakes and landforms",
+      "cities": []
+    },
+    {
+      "name": "NPS Land Resources Division boundaries; USFS administrative forest boundaries, roads and trails (Enterprise Data Warehouse)",
+      "url": "https://services1.arcgis.com/fBc8EJBxQRMcHlei/arcgis/rest/services/NPS_Land_Resources_Division_Boundary_and_Tract_Data_Service/FeatureServer ; https://apps.fs.usda.gov/arcx/rest/services/EDW/",
+      "licence": "Public domain (US Government work)",
+      "used_for": "regional mode (planned): park and forest outlines, forest roads and trails",
+      "cities": []
+    },
+    {
+      "name": "OpenStreetMap extracts (Geofabrik: norcal, nevada)",
+      "url": "https://download.geofabrik.de/north-america/us/california/norcal.html",
+      "licence": "ODbL 1.0; attribution: (c) OpenStreetMap contributors",
+      "used_for": "regional mode (planned): roads, trails, places and buildings for large areas without public Overpass servers",
       "cities": []
     }
   ]

@@ -74,6 +74,11 @@ def init(ws, city='san-francisco', bbox=None, around=None, blender=None, force=F
         b = cfg['world']['bounds_m']
         cfg['world']['bounds_m'] = [max(b[0], full[0]), max(b[1], full[1]), min(b[2], full[2]), min(b[3], full[3])]
         cfg['area_note'] = 'Bounds limited at init; the city data and landmarks outside them are skipped.'
+        osm = cfg.get('sources', {}).get('osm')
+        if osm and 'grid' in osm:
+            # About one Overpass job per 5 km square of the smaller area (the city's grid is sized for all of it).
+            nb = cfg['world']['bounds_m']
+            osm['grid'] = [max(1, min(10, round((nb[2] - nb[0]) / 5000))), max(1, min(10, round((nb[3] - nb[1]) / 5000)))]
         # The coastline seed must lie inside the area: use its centre when the city's seed is outside it.
         b = cfg['world']['bounds_m']
         sx, sy = to_metres(cfg, cfg['domain'].get('land_lat', cfg['world']['origin_lat']), cfg['domain'].get('land_lon', cfg['world']['origin_lon']))

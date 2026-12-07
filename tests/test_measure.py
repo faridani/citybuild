@@ -87,6 +87,13 @@ class Grids(unittest.TestCase):
         self.assertAlmostEqual(crowns[0][2], 12, delta=1.5)
 
 
+class Collections(unittest.TestCase):
+    def test_config_forms(self):
+        self.assertEqual(lidar_kit.collections('https://x/a'), ['https://x/a/'])
+        self.assertEqual(lidar_kit.collections(['https://x/a/', {'url': 'https://x/b'}]), ['https://x/a/', 'https://x/b/'])
+        self.assertEqual(lidar_kit.collections(None), [])
+
+
 class Aerial(unittest.TestCase):
     def test_swatches(self):
         self.assertEqual(aerial_kit.SWATCHES[aerial_kit.swatch((150, 84, 62))][0], 'terracotta')

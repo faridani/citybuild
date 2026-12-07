@@ -3,7 +3,7 @@
 Every source comes from the workspace config (citybuild.json, "sources"): a Socrata open-data portal's datasets
 (civic), OpenStreetMap through Overpass (osm, furniture), the USGS 3DEP elevation image service (elevation, catalog)
 and the USGS point query service (checks). Requests are cached with checksum receipts and paced (common.fetch)."""
-import argparse, json, math, urllib.parse
+import argparse,re, json, math, urllib.parse
 from common import *
 
 SOURCES=CONFIG.get('sources',{})
@@ -34,23 +34,29 @@ def civic(only=None):
         fetch(query(base,params),folder/f'{offset:07d}.json')
     write_json(folder/'complete.json',{'count':count,'page_size':10000,'dataset':ident,'where':where},True)
 
+ROUTES='('+'|'.join(SOURCES.get('osm',{}).get('routes',['bus','trolleybus','tram','light_rail','cable_car']))+')'
+
 def osm():
-    # A grid of bounded jobs (4 x 4 by default) avoids monopolising a public Overpass worker.
-    n_jobs=int(SOURCES.get('osm',{}).get('grid',4))
+    # A grid of bounded jobs (4 x 4 by default; [columns, rows] for an area longer one way, at most 10 x 10) avoids
+    # monopolising a public Overpass worker.
+    grid=SOURCES.get('osm',{}).get('grid',4);nx,ny=(int(grid[0]),int(grid[1])) if isinstance(grid,list) else (int(grid),int(grid))
+    if nx>10 or ny>10:raise SystemExit('sources.osm.grid: at most 10 x 10 jobs (snapshot files are named <column>-<row>.json)')
     w,s=ll(BOUNDS[0],BOUNDS[1]);e,n=ll(BOUNDS[2],BOUNDS[3])
-    for j in range(n_jobs):
-      for i in range(n_jobs):
-        bbox=f'{s+(n-s)*j/n_jobs:.9f},{w+(e-w)*i/n_jobs:.9f},{s+(n-s)*(j+1)/n_jobs:.9f},{w+(e-w)*(i+1)/n_jobs:.9f}'
+    for j in range(ny):
+      for i in range(nx):
+        bbox=f'{s+(n-s)*j/ny:.9f},{w+(e-w)*i/nx:.9f},{s+(n-s)*(j+1)/ny:.9f},{w+(e-w)*(i+1)/nx:.9f}'
         q=f'''[out:json][timeout:180][maxsize:536870912];(
 way[highway]({bbox});way[railway]({bbox});way[building]({bbox});way["building:part"]({bbox});
 way[natural]({bbox});way[landuse]({bbox});way[leisure]({bbox});way[waterway]({bbox});way[man_made]({bbox});
 node[highway]({bbox});node["natural"="tree"]({bbox});node[amenity]({bbox});node[tourism]({bbox});node[historic]({bbox});node["power"="pole"]({bbox});
-relation[type=multipolygon]({bbox});relation[route~"^(bus|trolleybus|tram|light_rail|cable_car)$"]({bbox});
+relation[type=multipolygon]({bbox});relation[route~"^{ROUTES}$"]({bbox});
 );out body geom;'''
         fetch(OVERPASS,RAW/'osm'/f'{i}-{j}.json',urllib.parse.urlencode({'data':q}).encode())
     b=SOURCES.get('osm',{}).get('boundary')
     if b:
-        q=f'[out:json][timeout:90];relation[boundary=administrative][admin_level={b.get("admin_level",6)}][name="{b["name"]}"]({s},{w},{n},{e});out geom;'
+        # One administrative area ("name") or several ("names": the cities a config covers together).
+        names=b.get('names') or [b['name']];match='"name"="'+names[0]+'"' if len(names)==1 else '"name"~"^('+'|'.join(re.escape(x) for x in names)+')$"'
+        q=f'[out:json][timeout:90];relation[boundary=administrative][admin_level={b.get("admin_level",6)}][{match}]({s},{w},{n},{e});out geom;'
         fetch(OVERPASS,RAW/'osm'/'boundary.json',urllib.parse.urlencode({'data':q}).encode())
 
 def elevation():

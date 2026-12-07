@@ -26,9 +26,18 @@ def front_basis(g,roads):
             if best is None or score<best[0]:best=(score,a,b,r)
     return best
 
+UNKNOWN_YEAR=CONFIG.get('styles',{}).get('unknown_year')
+
 def select_style(f):
     p=f['properties'];g=shape(f['geometry']);year=p.get('year_built') or 0;use=str(p.get('use','')).lower();hood=str(p.get('neighborhood','')).lower();h=p['height_m'];v=seed(f['id']);rect=np.asarray(g.minimum_rotated_rectangle.exterior.coords);width=min(np.linalg.norm(rect[1]-rect[0]),np.linalg.norm(rect[2]-rect[1]))
     if h>38:return 'masonry_tower' if year and year<1935 else 'curtain_tower' if year and year<1985 else 'glass_tower'
+    if not year and UNKNOWN_YEAR=='osm_tags' and not str(p.get('attribute_source','')).startswith('DataSF') and h<=19 and g.area<=850:
+        # Cities without an assessor roll (config styles.unknown_year = osm_tags): the OSM building type picks the family.
+        b=str((p.get('tags') or {}).get('building','')).lower()
+        if b in ('house','detached','bungalow','semidetached_house','yes') and width<18 and h<11:return STYLES[6+v%8]
+        if b in ('apartments','residential','terrace','dormitory','yes'):return ['edwardian','marina','mediterranean','midcentury'][v%4]
+        if b in ('commercial','retail','office','civic','public','hotel','school','university','church'):return 'infill' if v%2 else 'midcentury'
+        if b in ('industrial','warehouse','manufacture','garage','garages','shed','service','hangar'):return 'midcentury'
     if (g.centroid.x<-3000 or 'sunset' in hood) and width<18 and h<17:return STYLES[6+v%8]
     if h>19 or g.area>850:return 'masonry_tower' if year and year<1935 else 'midcentury' if year and year<1980 else 'infill'
     if year and year<=1900:return STYLES[v%3] if year==1900 else 'italianate' if year<1885 else 'stick' if year<1893 else 'queen_anne'

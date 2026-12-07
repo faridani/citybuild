@@ -115,6 +115,26 @@ def build_bridge(args):
     ways = bridge_ways(args.name)
     if not ways:
         raise SystemExit(f'No OSM bridge way named {args.name!r} in the snapshot.')
+    if args.near:
+        # A bridge of several spans under one name (the Bay Bridge's west and east spans): the connected group of ways
+        # (ends within 40 m) nearest the given point.
+        lat_, lon_ = (float(v) for v in args.near.split(','))
+        here = Point((lon_ - LON) * EAST, (lat_ - LAT) * NORTH)
+        parent = list(range(len(ways)))
+        def root(k):
+            while parent[k] != k:
+                parent[k] = parent[parent[k]]; k = parent[k]
+            return k
+        ends = [(np.asarray(ps[0]), np.asarray(ps[-1])) for _, ps in ways]
+        for i_ in range(len(ways)):
+            for j_ in range(i_ + 1, len(ways)):
+                if min(np.linalg.norm(a_ - b_) for a_ in ends[i_] for b_ in ends[j_]) < 40:
+                    parent[root(i_)] = root(j_)
+        groups = {}
+        for k in range(len(ways)):
+            groups.setdefault(root(k), []).append(k)
+        best = min(groups.values(), key=lambda g: min(LineString(ways[k][1]).distance(here) for k in g))
+        ways = [ways[k] for k in sorted(best)]
     tags0 = ways[0][0]
     pts = np.array([q for _, ps in ways for q in ps])
     c = pts.mean(axis=0)
@@ -157,8 +177,8 @@ def build_bridge(args):
         if hi - lo >= 4 and all(abs(st[m_] - sv) > 100 for sv, _ in towers):
             towers.append((float(st[m_]), float(top[m_])))
     towers.sort()
-    if len(towers) < 2:
-        raise SystemExit(f'The lidar profile shows {len(towers)} tower(s) along {args.name!r}; a suspension bridge needs two or more.')
+    if not towers:
+        raise SystemExit(f'The lidar profile shows no tower along {args.name!r}.')
     near_tower = np.zeros(len(st), bool)
     for sv, _ in towers:
         near_tower |= np.abs(st - sv) < 25
@@ -187,7 +207,8 @@ def build_bridge(args):
     # Cables: the measured highest return between the anchorages (towers bridged by interpolation), which is the main
     # cable itself; the anchorages are where it comes down to the deck outside the outer towers.
     first, last = towers[0][0], towers[-1][0]
-    main = max(t2[0] - t1[0] for t1, t2 in zip(towers, towers[1:]))
+    # One tower: a self-anchored span (the Bay Bridge's east span), its cable running down into the deck on both sides.
+    main = max(t2[0] - t1[0] for t1, t2 in zip(towers, towers[1:])) if len(towers) > 1 else 1200.
     excess = top - deck
     def anchor(start, step):
         i = int(np.argmin(np.abs(st - start)))
@@ -225,14 +246,20 @@ def build_bridge(args):
                     if zc - zd > 1.2:
                         m.tube([L(sv, off, zd), L(sv, off, zc)], .09 if lod == 0 else .15, steel, 4)
             # Stiffening truss: top and bottom chords with verticals and diagonals.
-            chord = [L(sv, off, zdeck(sv) - .4) for sv in np.arange(s0, s1 + .1, 10.)]
-            low = [L(sv, off, zdeck(sv) - .4 - depth) for sv in np.arange(s0, s1 + .1, 10.)]
+            # The stiffening truss spans the suspended structure; approaches beyond the anchorages get a plain girder.
+            chord = [L(sv, off, zdeck(sv) - .4) for sv in np.arange(anchors[0], anchors[1] + .1, 10.)]
+            low = [L(sv, off, zdeck(sv) - .4 - depth) for sv in np.arange(anchors[0], anchors[1] + .1, 10.)]
+            for a0, a1 in ((s0, anchors[0]), (anchors[1], s1)):
+                if a1 - a0 > 10:
+                    g = [L(sv, off, zdeck(sv) - 1.2) for sv in np.arange(a0, a1 + .1, 10.)]
+                    for p_, q_ in zip(g, g[1:]):
+                        m.beam(p_, q_, .8, 1.8, steel)
             for row in (chord, low):
                 for p, q in zip(row, row[1:]):
                     m.beam(p, q, .6, .6, steel)
             if lod <= 1:
                 pitch = 7.6 if lod == 0 else 15.2
-                ss = np.arange(s0, s1, pitch)
+                ss = np.arange(anchors[0], anchors[1], pitch)
                 for j, sv in enumerate(ss):
                     m.beam(L(sv, off, zdeck(sv) - .4), L(sv, off, zdeck(sv) - .4 - depth), .35, .35, steel)
                     if j + 1 < len(ss):
@@ -240,7 +267,7 @@ def build_bridge(args):
                         a_, b_ = (L(sv, off, zdeck(sv) - .4), L(s2, off, zdeck(s2) - .4 - depth)) if j % 2 else (L(sv, off, zdeck(sv) - .4 - depth), L(s2, off, zdeck(s2) - .4))
                         m.beam(a_, b_, .3, .3, steel)
         # Floor beams under the deck between the trusses.
-        for sv in np.arange(s0, s1, 7.6 if lod == 0 else 30.):
+        for sv in np.arange(anchors[0], anchors[1], 7.6 if lod == 0 else 30.):
             m.beam(L(sv, -width / 2, zdeck(sv) - .4 - depth), L(sv, width / 2, zdeck(sv) - .4 - depth), .5, .5, steel)
         if args.deck:
             ss = np.arange(s0, s1 + .1, 5.)
@@ -448,6 +475,7 @@ def main():
     b.add_argument('name')
     b.add_argument('--deck', action='store_true', help='include the deck surface and cut the generated road out')
     b.add_argument('--wikidata', help='Wikidata item of the bridge (default: an OSM element of its name, else a Wikidata search)')
+    b.add_argument('--near', help='latitude,longitude: of a bridge with several spans under one name, build the one nearest this point')
     t = sub.add_parser('tower', help='a lattice tower at a point')
     t.add_argument('--at', required=True, help='latitude,longitude of the tower')
     t.add_argument('--name', required=True)
