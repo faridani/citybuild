@@ -7,7 +7,7 @@ import numpy as np
 import shapely
 from shapely.geometry import shape,Point,box
 from scipy.spatial import cKDTree
-from common import ROOT,CODE
+from common import ROOT,CODE,absolute
 OUT=None   # main() validates one hand-built package folder; OpenBuild's validate.py only borrows measure() and contacts()
 def read(p):return json.loads(gzip.decompress(p.read_bytes()) if p.suffix=='.gz' else p.read_bytes())
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -57,7 +57,7 @@ def main():
  if c['height_errors_over_5cm']:failures.append('Road fragment height differs from collision by >0.05 m')
  cut=shape(read(OUT/'cut.geojson')['features'][0]['geometry']);outside=cut.difference(reservation).area
  if outside>1e-5:failures.append('Cut outside reservation')
- inputs=all(sha(ROOT/r['file'])==r['sha256'] for r in source['sources']);supports=[]
+ inputs=all(sha(absolute(r['file']))==r['sha256'] for r in source['sources']);supports=[]
  cp=np.concatenate([v.reshape(-1,3) for name,v in solid]);ctree=cKDTree(cp[:,:2])
  sys.path.insert(0,str(CODE))
  from height import Height

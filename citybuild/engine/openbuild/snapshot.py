@@ -7,7 +7,7 @@ import shapely
 from shapely.geometry import Polygon,LineString,mapping,shape
 from shapely.ops import polygonize,unary_union
 
-from common import ROOT,WS,RAW,DATA,LON as LON0,LAT as LAT0,EAST,NORTH
+from common import ROOT,WS,RAW,DATA,rel,LON as LON0,LAT as LAT0,EAST,NORTH
 SNAPSHOT=RAW/'osm'
 CACHE=WS/'downloads/openbuild'
 
@@ -59,7 +59,7 @@ def index():
             g=geometry(e)
             if g is None or g.is_empty:continue
             items[key]={'key':key,'tags':t,'geometry':mapping(g)}
-    out={'schema':'citybuild-openbuild-osm-index/1','stamp':stamp,'inputs':[{'file':p.relative_to(ROOT).as_posix(),'sha256':sha(p)} for p in files()],
+    out={'schema':'citybuild-openbuild-osm-index/1','stamp':stamp,'inputs':[{'file':rel(p),'sha256':sha(p)} for p in files()],
          'elements':[items[k] for k in sorted(items)]}
     path.write_bytes(gzip.compress(json.dumps(out,separators=(',',':')).encode(),6,mtime=0));return out
 
@@ -69,6 +69,6 @@ def city_buildings(bounds):
     for t in json.loads((DATA/'index.json').read_text(encoding='utf-8'))['tiles']:
         x0,y0,x1,y1=t['bounds_m']
         if x1<bounds[0] or x0>bounds[2] or y1<bounds[1] or y0>bounds[3]:continue
-        p=DATA/'Tiles'/(t['id']+'.json.gz');receipts.append({'file':p.relative_to(ROOT).as_posix(),'sha256':sha(p)})
+        p=DATA/'Tiles'/(t['id']+'.json.gz');receipts.append({'file':rel(p),'sha256':sha(p)})
         for f in json.loads(gzip.decompress(p.read_bytes()))['layers'].get('buildings',[]):out[f['id']]=f
     return [out[k] for k in sorted(out)],receipts

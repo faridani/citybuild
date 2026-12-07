@@ -130,7 +130,7 @@ def main():
     roads=read_json(root/name/'roads.json.gz')['roads'];cut=read_json(root/name/'landmark-cuts.json')
     rings=[]
     for p in cut.get('packages',[]):
-        for f in read_json(ROOT/p['cut'])['features']:
+        for f in read_json(absolute(p['cut']))['features']:
             g=f['geometry'];polys=[g['coordinates']] if g['type']=='Polygon' else g['coordinates']
             rings+=[np.asarray(poly[0])[:,:2] for poly in polys]
     def in_cut(x,y):

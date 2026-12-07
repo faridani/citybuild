@@ -79,6 +79,33 @@ LEGACY_TILES = WS / 'legacy-tiles'
 BLENDER = os.environ.get('CITYBUILD_BLENDER') or CONFIG.get('blender') or 'blender'
 
 
+def rel(path):
+    """A path as receipts record it: relative to the workspace, '<role>/...' inside a folder the config maps a role to,
+    otherwise absolute. absolute() reads it back."""
+    path = Path(path).resolve()
+    try:
+        return path.relative_to(WS).as_posix()
+    except ValueError:
+        pass
+    for role, root in sorted(PATHS.items(), key=lambda kv: -len(str(kv[1]))):
+        try:
+            return (role + '/' + path.relative_to(root.resolve()).as_posix()).rstrip('/')
+        except ValueError:
+            continue
+    return path.as_posix()
+
+
+def absolute(recorded):
+    """The path a rel() string names."""
+    recorded = str(recorded)
+    if Path(recorded).is_absolute():
+        return Path(recorded)
+    for role in sorted(PATHS, key=len, reverse=True):
+        if recorded == role or recorded.startswith(role + '/'):
+            return PATHS[role] / recorded[len(role) + 1:]
+    return WS / recorded
+
+
 def protected_box():
     """The protected square as a shapely polygon (empty when there is none)."""
     from shapely.geometry import Polygon, box
@@ -184,7 +211,7 @@ def fetch(url, path, body=None, retries=5):
                                  'sha256': sha(path), 'bytes': len(data),
                                  'fetched_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                                  'etag': headers.get('ETag'), 'last_modified': headers.get('Last-Modified')}, True)
-            print(f'FETCH {path.relative_to(WS)} {len(data):,} bytes', flush=True)
+            print(f'FETCH {rel(path)} {len(data):,} bytes', flush=True)
             return path
         except Exception as exc:
             print(f'RETRY {attempt + 1}/{retries} {path.name}: {exc}', flush=True)
