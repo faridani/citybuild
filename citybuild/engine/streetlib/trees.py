@@ -107,7 +107,7 @@ def broadleaf(spec,size):
 
 def palm(spec,size):
     latin,heights,*_=SPECIES[spec];H=heights[SIZES.index(size)];source='SM_PalmCanary_'+('A' if size=='small' else 'B' if size=='medium' else 'C') if spec=='canary_date_palm' else 'SM_PalmFan_'+('A' if size=='small' else 'B')
-    path=ROOT/'palms/blend'/(source+'.blend')
+    path=_role('palms')/'blend'/(source+'.blend')
     with bpy.data.libraries.load(str(path),link=False) as (src,dst):dst.objects=[n for n in src.objects if n.startswith('SM_')]
     obs=[o for o in dst.objects if o and o.type=='MESH']
     if not obs:
@@ -122,7 +122,7 @@ def palm(spec,size):
         for slot in o.material_slots:
             orig=slot.material;is_bark=any(s in orig.name.lower() for s in ('trunk','bark'));m=material('bark' if is_bark else 'leaves');slot.material=m
             if is_bark and not any(n.type=='TEX_IMAGE' for n in m.node_tree.nodes):
-                tex=m.node_tree.nodes.new('ShaderNodeTexImage');tex.image=bpy.data.images.load(str(ROOT/'palms'/('T_PalmTrunk_BaseColor.png' if spec=='canary_date_palm' else 'T_PalmFanTrunk_BaseColor.png')),check_existing=True);m.node_tree.links.new(tex.outputs['Color'],m.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
+                tex=m.node_tree.nodes.new('ShaderNodeTexImage');tex.image=bpy.data.images.load(str(_role('palms')/('T_PalmTrunk_BaseColor.png' if spec=='canary_date_palm' else 'T_PalmFanTrunk_BaseColor.png')),check_existing=True);m.node_tree.links.new(tex.outputs['Color'],m.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
         OBJECTS.append(o)
     return {'id':'tree_'+spec+'_'+size,'category':'trees','species':latin,'size':size,'nominal_height_m':H,'trunk_radius_m':.4 if spec=='canary_date_palm' else .23,'trunk_collision_height_m':H*.7,'ground_contacts_enu_m':[[0,0,0]],'replaces':['tree_palm'],'source_project_asset':'palms/blend/'+source+'.blend','notes':'Derived from original project palm; ground-clipped and reduced. Folded geometric leaflets exceed alpha-card silhouette fidelity at close range; wind colours retained.'}
 

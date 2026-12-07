@@ -2,7 +2,7 @@
 
     blender --background --factory-startup --python citybuild/engine/citynext/f6_audit_render.py --
         --tile em002_nm002 --out <folder> [--root <workspace>/city] [--width 800] [--samples 12]
-        [--spacing 60] [--only cat,drv,aerial] [--limit N] [--cameras-only]
+        [--spacing 60] [--only cat,drv,aerial] [--limit N] [--cameras-only] [--blend scene.blend] [--cameras earlier/cameras.json]
 
 Cameras every --spacing metres along every drivable street of the tile, in both directions, at a cat's eye (0.25 m
 above the pavement) and a driver's (1.2 m above the right-hand lane), in low warm sun; plus three aerial obliques.
@@ -96,8 +96,13 @@ def stations(roads,inside,spacing):
     return out
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--tile',required=True);ap.add_argument('--root',default=str(NEXT));ap.add_argument('--out',required=True);ap.add_argument('--width',type=int,default=800);ap.add_argument('--samples',type=int,default=12);ap.add_argument('--spacing',type=float,default=60);ap.add_argument('--only',default='cat,drv,aerial');ap.add_argument('--limit',type=int,default=0);ap.add_argument('--cameras-only',action='store_true');ap.add_argument('--no-neighbours',action='store_true');ap.add_argument('--start',type=int,default=0);ap.add_argument('--fog',action='store_true');ap.add_argument('--recipe',help='JSON list of {id,eye_enu_m,target_enu_m,lens?,eye_height_m?,target_height_m?}')
+    ap=argparse.ArgumentParser();ap.add_argument('--tile',required=True);ap.add_argument('--root',default=str(NEXT));ap.add_argument('--out',required=True);ap.add_argument('--width',type=int,default=800);ap.add_argument('--samples',type=int,default=12);ap.add_argument('--spacing',type=float,default=60);ap.add_argument('--only',default='cat,drv,aerial');ap.add_argument('--limit',type=int,default=0);ap.add_argument('--cameras-only',action='store_true');ap.add_argument('--no-neighbours',action='store_true');ap.add_argument('--start',type=int,default=0);ap.add_argument('--fog',action='store_true');ap.add_argument('--cameras',help='cameras.json of an earlier pass: render exactly those views (before/after pairs)');ap.add_argument('--blend',help='scene cache: saved after the first pass, reopened to render more views without rebuilding the scene');ap.add_argument('--recipe',help='JSON list of {id,eye_enu_m,target_enu_m,lens?,eye_height_m?,target_height_m?}')
     a=ap.parse_args(sys.argv[sys.argv.index('--')+1:]);root=(ROOT/a.root).resolve();out=Path(a.out).resolve();out.mkdir(parents=True,exist_ok=True);started=time.time();name=a.tile
+    if a.blend and Path(a.blend).exists() and (out/'cameras.json').exists():
+        bpy.ops.wm.open_mainfile(filepath=str(Path(a.blend).resolve()));record=json.loads((out/'cameras.json').read_text())
+        shots=[{**s,'eye':Vector(s['eye']),'target':Vector(s['target'])} for s in record['shots']];scene=bpy.context.scene
+        scene.cycles.samples=a.samples;scene.render.resolution_x=a.width;scene.render.resolution_y=round(a.width*9/16);from device import configure;configure(scene)
+        print('OPENED',a.blend,len(shots),'shots',round(time.time()-started,1),'s',flush=True);return render_shots(a,out,shots,scene,started,name)
     bpy.ops.wm.read_factory_settings(use_empty=True);m=read_json(root/name/'manifest.json');ox,oy,_=m['origin_enu_m'];cx,cy=ox+250,oy+250;i,j=tile_ij(name)
     catalogue=read_json(STREETLIB/'catalogue.json') if (STREETLIB/'catalogue.json').exists() else {'assets':[]};kits={};raw={};external={};transport=[];terrain=[]
     own=lambda x,y:ox<=x<ox+500 and oy<=y<oy+500
@@ -164,6 +169,7 @@ def main():
         c=sum(own_pts,Vector())/len(own_pts);zs=[ground(p.x,p.y,40,None,transport+terrain) for p in own_pts];zs=[z for z in zs if z is not None];c.z=float(np.median(zs)) if zs else 0
         for k,(az,dist,alt) in enumerate([(225,330,190),(315,300,150),(80,320,170)]):
             v=Vector((math.cos(math.radians(az)),math.sin(math.radians(az)),0));shots.append({'id':f'aerial-{k+1}','eye':c+v*dist+Vector((0,0,alt)),'target':c+Vector((0,0,5)),'lens':30,'road':'aerial oblique','height':None})
+    if a.cameras:shots=[{**s,'eye':Vector(s['eye']),'target':Vector(s['target'])} for s in json.loads(Path(a.cameras).read_text())['shots']]
     avoid=[(s['eye'].x+cx,s['eye'].y+cy) for s in shots if s['height'] is not None]
     cars=0;pending=[]
     for t in loaded:cars+=seat_cars(t,root,cx,cy,own if t==name else near,catalogue,external,lambda x,y,z:ground(x,y,z,{'asphalt'}),avoid,pending)
@@ -187,11 +193,19 @@ def main():
         bpy.context.view_layer.use_pass_mist=True;world.mist_settings.start=25;world.mist_settings.depth=1100;world.mist_settings.falloff='QUADRATIC'
         scene.use_nodes=True;tree=scene.node_tree;tree.nodes.clear();rl=tree.nodes.new('CompositorNodeRLayers');mix=tree.nodes.new('CompositorNodeMixRGB');mix.blend_type='MIX';mix.inputs[2].default_value=(.74,.76,.78,1);mul=tree.nodes.new('CompositorNodeMath');mul.operation='MULTIPLY';mul.inputs[1].default_value=.55;comp=tree.nodes.new('CompositorNodeComposite')
         tree.links.new(rl.outputs['Mist'],mul.inputs[0]);tree.links.new(mul.outputs[0],mix.inputs[0]);tree.links.new(rl.outputs['Image'],mix.inputs[1]);tree.links.new(mix.outputs[0],comp.inputs[0])
+    if a.blend:bpy.ops.wm.save_as_mainfile(filepath=str(Path(a.blend).resolve()),compress=False);print('SAVED',a.blend,round(time.time()-started,1),'s',flush=True)
+    render_shots(a,out,shots,scene,started,name)
+def render_shots(a,out,shots,scene,started,name):
     todo=shots[a.start:];todo=todo[:a.limit] if a.limit else todo;done=0
+    # Keep Cycles' scene data (BVH, shaders) between views and move one camera: the scene never changes between shots.
+    scene.render.use_persistent_data=True;cam=None
     for s in todo:
         path=out/(s['id']+'.jpg')
         if path.exists():continue
-        t0=time.time();cam=camera(s['eye'],s['target'],s['lens']);cam.data.clip_start=.05;scene.render.filepath=str(path);bpy.ops.render.render(write_still=True);bpy.data.objects.remove(cam,do_unlink=True);done+=1
+        t0=time.time()
+        if cam is None:cam=camera(s['eye'],s['target'],s['lens']);cam.data.clip_start=.05
+        else:cam.location=s['eye'];cam.rotation_euler=(Vector(s['target'])-cam.location).to_track_quat('-Z','Y').to_euler();cam.data.lens=s['lens']
+        scene.render.filepath=str(path);bpy.ops.render.render(write_still=True);done+=1
         print('RENDERED',s['id'],round(time.time()-t0,1),'s',flush=True)
     print('AUDIT DONE',name,done,'renders',round(time.time()-started,1),'s',flush=True)
 if __name__=='__main__':main()

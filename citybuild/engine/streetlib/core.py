@@ -5,10 +5,17 @@ from mathutils import Vector,Matrix
 import numpy as np
 import os
 ROOT=Path(os.environ.get('CITYBUILD_WORKSPACE') or '.').resolve()   # the citybuild workspace
-OUT=ROOT/'street-library'
+def _role(name):
+    """A workspace folder, or where the workspace config's "paths" maps that role."""
+    cfg=ROOT/'citybuild.json'
+    if cfg.exists():
+        target=json.loads(cfg.read_text(encoding='utf-8')).get('paths',{}).get(name)
+        if target:return Path(os.path.expanduser(target))
+    return ROOT/name
+OUT=_role('street-library')
 TEMP=ROOT/'tmp/streetlib-export';TEMP.mkdir(parents=True,exist_ok=True);tempfile.tempdir=str(TEMP)
 TAU=math.tau
-PALETTE=json.loads((ROOT/'city/palette.json').read_text())['materials']   # written by `citybuild kit`
+PALETTE=json.loads((_role('city')/'palette.json').read_text())['materials']   # written by `citybuild kit`
 PAINTS={'fog_silver':[.38,.41,.40],'oyster':[.59,.57,.50],'slate_blue':[.17,.23,.27],'graphite':[.075,.09,.095],'ink':[.028,.038,.045],'sage':[.20,.25,.20],'olive':[.25,.27,.16],'clay':[.33,.20,.15],'wine':[.19,.065,.068],'moss':[.10,.16,.12],'sand':[.43,.35,.23],'mist':[.35,.43,.43]}
 M={};OBJECTS=[]
 def surface_texture(key,colour):

@@ -2,6 +2,12 @@
 import json,struct,copy,zlib,os
 import numpy as np
 from pathlib import Path
+def _street_library():
+    root=Path(os.environ.get('CITYBUILD_WORKSPACE') or '.').resolve();cfg=root/'citybuild.json'
+    if cfg.exists():
+        target=json.loads(cfg.read_text(encoding='utf-8')).get('paths',{}).get('street-library')
+        if target:return Path(os.path.expanduser(target))
+    return root/'street-library'
 def sanitize(raw):
     n=struct.unpack_from('<I',raw,12)[0];old=json.loads(raw[20:20+n]);source=raw[28+n:];doc=copy.deepcopy(old);doc['accessors']=[];doc['bufferViews']=[];blob=bytearray();removed=normals=uvfix=total=0
     def read(index):
@@ -33,7 +39,7 @@ def sanitize(raw):
     paint=[m for m in doc.get('materials',[]) if m.get('name')=='car_slate']
     for m in doc.get('materials',[]):
         if m.get('name')=='wood':m.setdefault('pbrMetallicRoughness',{})['baseColorFactor']=[.55,.42,.30,1]
-    orm=Path(os.environ.get('CITYBUILD_WORKSPACE') or '.').resolve()/'street-library/Textures/surface_paint_orm.png'
+    orm=_street_library()/'Textures/surface_paint_orm.png'
     if paint and orm.exists():
         images=doc.setdefault('images',[]);textures=doc.setdefault('textures',[]);existing=next((i for i,t in enumerate(textures) if images[t['source']].get('name')=='Original neutral paint roughness'),None)
         if existing is None:
@@ -42,7 +48,7 @@ def sanitize(raw):
             pbr=m['pbrMetallicRoughness'];pbr['metallicRoughnessTexture']={'index':existing,'texCoord':0};pbr['roughnessFactor']=.52;pbr['metallicFactor']=1
     untextured=[m for m in doc.get('materials',[]) if m.get('name') not in ('glass','glass_warm','leaves','car_slate') and 'baseColorTexture' not in m.get('pbrMetallicRoughness',{})]
     if untextured:
-        grain=Path(os.environ.get('CITYBUILD_WORKSPACE') or '.').resolve()/'street-library/Textures/surface_neutral_grain.png'
+        grain=_street_library()/'Textures/surface_neutral_grain.png'
         if not grain.exists():
             n=256;yy,xx=np.mgrid[0:1:complex(n),0:1:complex(n)];rng=np.random.default_rng(1527);f=.88+.045*np.sin(xx*19+np.sin(yy*13))+ .025*np.sin(yy*37+np.sin(xx*7))+.015*rng.normal(0,1,(n,n));pixels=np.ones((n,n,4),np.uint8)*255;pixels[:,:,:3]=(np.clip(f,0,1)*255+.5).astype(np.uint8)[:,:,None]
             def chunk(tag,data):return struct.pack('>I',len(data))+tag+data+struct.pack('>I',zlib.crc32(tag+data)&0xffffffff)

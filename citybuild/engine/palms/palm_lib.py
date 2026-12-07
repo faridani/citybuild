@@ -13,7 +13,14 @@ import numpy as np
 
 import os
 ROOT = pathlib.Path(os.environ.get('CITYBUILD_WORKSPACE') or '.').resolve()
-OUT = ROOT / 'palms'
+def _palms():
+    import json
+    cfg = ROOT / 'citybuild.json'
+    target = json.loads(cfg.read_text(encoding='utf-8')).get('paths', {}).get('palms') if cfg.exists() else None
+    return pathlib.Path(os.path.expanduser(target)) if target else ROOT / 'palms'
+
+
+OUT = _palms()
 WORK = OUT / '_work'
 GOLDEN = math.radians(137.50776)
 

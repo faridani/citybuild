@@ -108,6 +108,12 @@ citybuild -w alamo status
 `citybuild run` does fetch, prepare, kit, library, lidar, generate and render in one go, skipping stages already done.
 For the whole city, `init` without `--around`/`--bbox` and `--all` everywhere.
 
+Long runs resume where they stopped: `lidar` skips tiles that have their roofs, `generate --resume` rebuilds only tiles
+whose inputs or code changed (and then finishes again any neighbour the run made stale), `render` skips tiles rendered
+since their last generation and `survey` skips tiles with a `done.json` (`--force` redoes either). Every `generate`
+writes a receipt (`reports/generate-<time>.json`, `reports/changed-tiles.txt`) of the packages it changed, and
+`citybuild validate` runs the generator's own checks (geometry, kit cost, engineering, freshness) on finished tiles.
+
 ## Using every core and the GPU
 
 | Stage | Parallelism | Options |
@@ -118,6 +124,12 @@ For the whole city, `init` without `--around`/`--bbox` and `--all` everywhere.
 | render, survey | Blender processes side by side | `--jobs`, `--device auto\|CPU\|OPTIX\|CUDA\|HIP\|METAL\|ONEAPI`, `--threads` per process (0 = all), `--samples`, `--width` |
 | streetlib | one Blender process per category | `--jobs`, `--threads` |
 | openbuild | one process per building | `--workers`, `--device`, `--threads`, `--samples` |
+
+Global options: `--progress FILE` keeps one human-readable progress line in FILE (for a status display or a screen
+banner), `--nice N` lowers every job's priority, and `--retries N` on `lidar`, `render` and `survey` runs failed jobs
+again at the end. `survey --scene-cache` saves each tile's scene so more views can be rendered later without loading it
+again; the survey keeps Cycles' scene data between views and moves one camera, so a tile's views cost little more than
+one.
 
 `--device auto` uses the first GPU backend Blender finds (OptiX, CUDA, Metal, HIP, oneAPI) and falls back to the CPU.
 On one GPU, one or two render jobs at a time are usually fastest; on CPU-only machines, several jobs with a few
@@ -153,6 +165,19 @@ the buildings; every part has three LODs in `city/Kit/`), `instances.json.gz` (t
 tiles. Coordinates are local linear metres from the city origin:
 `east = (lon - origin_lon) * east_m_per_degree`, `north = (lat - origin_lat) * north_m_per_degree`, up = elevation
 minus the datum; glTF axes are X east, Y up, Z south.
+
+### Working on data where it already is
+
+A workspace can map any of its folders onto data laid out elsewhere (an existing project tree, a shared disk) with a
+`"paths"` block in `citybuild.json`; writes are allowed there too:
+
+```json
+"paths": {"city": "/data/city/next", "data": "/data/city/derived", "street-library": "/data/assets/street",
+          "downloads/lidar": "/scratch/lidar-cache", "survey": "/results/survey"}
+```
+
+Roles: `city`, `data`, `library`, `street-library`, `textures`, `landmarks`, `palms`, `openbuild`, `survey`,
+`downloads/city`, `downloads/lidar`, `downloads/polyhaven`. `citybuild status` lists the mapping.
 
 ## Data sources
 

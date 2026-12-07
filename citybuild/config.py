@@ -101,8 +101,14 @@ def tile_ij(name):
     return (int(a[2:]) * (1 if a[1] == 'p' else -1), int(b[2:]) * (1 if b[1] == 'p' else -1))
 
 
-def indexed_tiles(ws):
-    p = ws / 'data' / 'index.json'
+def role(ws, cfg, name):
+    """A workspace folder, or where the config's "paths" maps that role (see engine/world.py)."""
+    p = (cfg or {}).get('paths', {}).get(name)
+    return Path(os.path.expanduser(p)) if p else ws / name
+
+
+def indexed_tiles(ws, cfg=None):
+    p = role(ws, cfg if cfg is not None else read_config(ws), 'data') / 'index.json'
     if not p.exists():
         raise SystemExit('No data/index.json yet: run `citybuild prepare` first.')
     return [t['id'] for t in json.loads(p.read_text(encoding='utf-8'))['tiles']]
@@ -110,7 +116,7 @@ def indexed_tiles(ws):
 
 def select_tiles(ws, cfg, tiles=None, around=None, all_tiles=False):
     """Tiles from --tiles, --around LAT,LON[,RADIUS] or --all; default: the config's trial tiles. Nearest the origin first."""
-    have = set(indexed_tiles(ws))
+    have = set(indexed_tiles(ws, cfg))
     if all_tiles:
         names = list(have)
     elif tiles:
