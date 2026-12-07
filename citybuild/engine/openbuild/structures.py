@@ -3,6 +3,7 @@ bridges and lattice towers. Their dimensions are measured (USGS 3DEP lidar, publ
 Wikidata, CC0); the construction rules are textbook proportions, recorded in the package receipt. No AI.
 
     python -B structures.py bridge "Golden Gate Bridge" [--deck] [--render]
+    python -B structures.py bridge "Bay Bridge" --near 37.8158,-122.3543 --colour white [--render]
     python -B structures.py tower --at 37.75523,-122.45284 --name "Sutro Tower" [--legs 3] [--render]
 
 Suspension bridge: the deck line is the principal axis of every OSM highway way tagged bridge=* whose name or
@@ -12,6 +13,13 @@ tower tops to 3 m above the deck at mid-span; side spans run to anchorages at th
 span); suspenders every 15 m; stiffening trusses (depth span/170, at least 3 m) under the deck; tower legs taper 40% and
 are tied by portal struts. Without --deck the package carries no road surface and cuts out only the tower legs, so the
 generated road over the bridge stays the driving surface.
+Self-anchored span (fewer than two towers on that straight line, as on the Bay Bridge's curved east span): stations run
+along the mapped carriageway nearest the tower, the highest return within 40 m of any carriageway; the mid-line between
+twin decks is the local frame; each deck's height is measured at its own way; each cable plane is followed in the survey
+from the tower outwards, and a parabola fitted to it gives the span ends where it meets the decks. Rules: four legs on the
+measured top footprint, shear links, box girders span/70 deep, cross beams every 30 m, suspenders every 10 m to the outer
+deck edges, cable span/500 thick, anchored at the main-span end and looped under the decks at the back-span end.
+--colour sets the paint where Wikidata has none (recorded in the receipt).
 Lattice tower: the point cloud within 60 m is cut into horizontal slices; the lowest slices' clusters are the legs
 (--legs, default 3 for communication towers, else 4), followed up slice by slice; rings and X bracing join the legs,
 platforms stand where the slice outline widens (crossbars), and a mast continues to the highest return.
@@ -181,6 +189,10 @@ def build_bridge(args):
         if hi - lo >= 4 and all(abs(st[m_] - sv) > 100 for sv, _ in towers):
             towers.append((float(st[m_]), float(top[m_])))
     towers.sort()
+    if len(towers) < 2:
+        # Fewer than two towers on a straight axis: a single-tower (self-anchored) span, often on a curved alignment,
+        # whose tower can stand outside the straight band. Measured along the mapped decks instead.
+        return build_self_anchored(args, ways, G)
     if not towers:
         raise SystemExit(f'The lidar profile shows no tower along {args.name!r}.')
     near_tower = np.zeros(len(st), bool)
@@ -209,7 +221,7 @@ def build_bridge(args):
     # Search by the bridge's full mapped name ("San Francisco-Oakland Bay Bridge", not the short "Bay Bridge").
     full = collections.Counter(str(t.get('bridge:name') or t.get('name') or '') for t, _ in ways).most_common(1)[0][0] or args.name
     facts = wikidata.facts({'wikidata': qid}) if qid else bridge_facts(full if args.name.lower() in full.lower() else args.name)
-    steel = paint(facts)
+    steel = paint({'colours': [args.colour]} if args.colour else facts)
     # Cables: the measured highest return between the anchorages (towers bridged by interpolation), which is the main
     # cable itself; the anchorages are where it comes down to the deck outside the outer towers.
     first, last = towers[0][0], towers[-1][0]
@@ -320,6 +332,280 @@ def build_bridge(args):
     notes = ['Measured: deck height, tower positions and heights (USGS 3DEP lidar). Mapped: deck line (OSM).',
              'Rule-based: cable sag, side-span length, suspender spacing, truss and tower proportions (structures.py).']
     return finish(args, source, build, notes, {'lidar_points': G['points'], 'nodes': G['receipts'], 'wikidata': facts})
+
+
+# --------------------------------------------------------------------------------------------- self-anchored span
+FOOT_WAYS = {'cycleway', 'footway', 'path', 'pedestrian', 'steps', 'bridleway', 'track'}
+
+
+def chain_lines(ways):
+    """The group's road ways (no cycle or foot ways) joined end to start (within 1.5 m) into one line per carriageway."""
+    lines = [list(map(tuple, ps)) for t, ps in ways if t.get('highway') not in FOOT_WAYS]
+    joined = True
+    while joined:
+        joined = False
+        for i in range(len(lines)):
+            for j in range(len(lines)):
+                if i != j and math.dist(lines[i][-1], lines[j][0]) < 1.5:
+                    lines[i] = lines[i] + lines[j][1:]; del lines[j]; joined = True
+                    break
+            if joined:
+                break
+    return [LineString(ps) for ps in lines if len(ps) >= 2]
+
+
+def build_self_anchored(args, ways, G):
+    """A single-tower self-anchored suspension span measured along its mapped carriageways (the San Francisco-Oakland Bay
+    Bridge's east span): the tower is the highest return within 40 m of any deck; stations run along the carriageway nearest
+    it, with the mid-line between the twin decks as the local frame; each deck's height is measured at its own way; each
+    cable plane is followed in the survey from the tower outwards (its offset across and its height) until it reaches the
+    decks, which gives the back and main spans. Rules: four-legged tower on the measured top footprint, shear links every
+    15 m; box girders span/70 deep; cross beams between the decks every 30 m; suspenders every 10 m to the decks' outer
+    edges; the cable is anchored in the decks at the end of the main span and loops under them at the end of the back span."""
+    from scipy import ndimage
+    roads = chain_lines(ways)
+    if not roads:
+        raise SystemExit(f'No road deck among the OSM ways named {args.name!r}.')
+    # Tower: the highest return within 40 m of any carriageway, standing 40 m over the deck there.
+    best = None
+    if args.near:
+        lat_, lon_ = (float(v) for v in args.near.split(','))
+        here = np.array([(lon_ - LON) * EAST, (lat_ - LAT) * NORTH])
+    for line in roads:
+        for sv in np.arange(0, line.length, 2.):
+            p = np.array(line.interpolate(sv).coords[0]); q = np.array(line.interpolate(min(line.length, sv + 1.)).coords[0])
+            if args.near and np.linalg.norm(p - here) > 1000:
+                continue
+            u_ = (q - p) / max(1e-9, np.linalg.norm(q - p)); n_ = np.array([-u_[1], u_[0]])
+            across = np.arange(-40, 40.01, 1.); xs = p[0] + n_[0] * across; ys = p[1] + n_[1] * across
+            d = sample(G, 'dsm', xs, ys); h = sample(G, 'hard', xs, ys)[np.abs(across) <= 8]; h = h[np.isfinite(h)]
+            if not np.isfinite(d).any() or len(h) < 3:
+                continue
+            k = int(np.nanargmax(d))
+            if d[k] - np.percentile(h, 40) > 40 and (best is None or d[k] > best[0]):
+                best = (float(d[k]), float(xs[k]), float(ys[k]))
+    if best is None:
+        raise SystemExit(f'The lidar profile shows no tower along {args.name!r}.')
+    ztop, T = best[0], np.array(best[1:])
+    near = sorted(roads, key=lambda l: l.distance(Point(*T)))
+    R = near[0]
+    O = next((l for l in near[1:] if l.distance(Point(*T)) < 80 and l.distance(R) < 80), None)
+    sR = R.project(Point(*T))
+    st = np.arange(max(-sR, -1200.), min(R.length - sR, 1200.), 2.)
+    mids, us, ns, gaps, pa, pb = [], [], [], [], [], []
+    for sv in st:
+        p = np.array(R.interpolate(sR + sv).coords[0]); q = np.array(R.interpolate(min(R.length, sR + sv + 1.)).coords[0])
+        if np.linalg.norm(q - p) < 1e-6:
+            q = p; p = np.array(R.interpolate(sR + sv - 1.).coords[0])
+        u_ = (q - p) / np.linalg.norm(q - p)
+        if O is not None:
+            w_ = np.array(O.interpolate(O.project(Point(*p))).coords[0]); gap = float(np.linalg.norm(w_ - p))
+            n_ = (w_ - p) / gap if gap > 1 else np.array([-u_[1], u_[0]])
+        else:
+            w_ = p; gap = 0.; n_ = np.array([-u_[1], u_[0]])
+        mids.append((p + w_) / 2); us.append(u_); ns.append(n_); gaps.append(gap); pa.append(p); pb.append(w_)
+    mids, us, ns, gaps, pa, pb = map(np.array, (mids, us, ns, gaps, pa, pb))
+    at = lambda arr, sv: np.array([np.interp(sv, st, arr[:, k]) for k in range(arr.shape[1])]) if arr.ndim == 2 else float(np.interp(sv, st, arr))
+    near_tower = np.abs(st) < 30
+    # Each deck's height at its own way: the upper quartile of hard returns within a third of a lane group of it.
+    def deck_profile(line_pts):
+        raw = []
+        for p, u_ in zip(line_pts, us):
+            n_ = np.array([-u_[1], u_[0]]); across = np.linspace(-8, 8, 17)
+            h = sample(G, 'hard', p[0] + n_[0] * across, p[1] + n_[1] * across); h = h[np.isfinite(h)]
+            raw.append(float(np.percentile(h, 75)) if len(h) >= 3 else np.nan)
+        raw = np.array(raw)
+        # A deck rises and falls slowly: returns more than 1.5 m off an 80 m running median are vehicles, gantries or lamps.
+        rough = ndimage.median_filter(np.where(np.isfinite(raw), raw, np.nanmedian(raw)), 41)
+        good = np.isfinite(raw) & ~near_tower & (np.abs(raw - rough) < 1.5)
+        return ndimage.median_filter(np.interp(st, st[good], raw[good]), 41)
+    za = deck_profile(pa); zb = deck_profile(pb) if O is not None else za
+    zmax = np.maximum(za, zb)
+    def deck_width(line_pts, z, side):
+        # Across the deck from the mid-line (or 14 m inside a single deck) to 14 m outside its way: the spread (3rd to 97th
+        # percentile) of hard returns at deck height, so that gaps in the survey do not cut it short.
+        out = []
+        for i in np.nonzero((np.abs(st) > 40) & (np.abs(st) < 300))[0][::5]:
+            p = line_pts[i]; outward = ns[i] * side
+            inner = gaps[i] / 2 - .5 if O is not None else 14.
+            across = np.arange(-inner, 14.01, .5)
+            h = sample(G, 'hard', p[0] + outward[0] * across, p[1] + outward[1] * across); ok_ = np.isfinite(h) & (np.abs(h - z[i]) < 1.5)
+            if ok_.sum() >= 15:
+                out.append(float(np.percentile(across[ok_], 97) - np.percentile(across[ok_], 3) + .5))
+        return float(np.clip(np.median(out), 12., 40.)) if len(out) >= 5 else 24.
+    wa = deck_width(pa, za, -1); wb = deck_width(pb, zb, 1) if O is not None else wa
+    # Cable planes: from the tower outwards, the highest return on each side of the mid-line, continuous in offset and
+    # falling away from the tower, until it comes within 3 m of the decks.
+    i_t = int(np.argmin(np.abs(st)))
+    clear = int(math.ceil(12 / 2.))   # stations: start 12 m from the tower, outside its top footprint
+    cables, ends = {}, {}
+    for side in (-1, 1):
+        reach = float(np.max(gaps)) / 2 + (wa if side < 0 else wb) / 2 + 8
+        pts_ = []
+        for step in (-1, 1):
+            prev = None; miss = 0; last = []
+            for i in range(i_t + step * clear, i_t + step * 600, step * 2):
+                if not 0 <= i < len(st):
+                    break
+                across = side * np.arange(0, reach, .5); m_ = mids[i]; n_ = ns[i]
+                d = sample(G, 'dsm', m_[0] + n_[0] * across, m_[1] + n_[1] * across)
+                okc = np.isfinite(d) & (d > zmax[i] + 3)
+                if prev is not None:
+                    okc &= (np.abs(across - prev[0]) < 6) & (d < prev[1] + 2)
+                if not okc.any():
+                    miss += 1
+                    if miss >= 3:
+                        break
+                    continue
+                k = int(np.argmax(np.where(okc, d, -1e9))); miss = 0
+                prev = (float(across[k]), float(d[k])); last.append((float(st[i]), *prev))
+            far = np.array([q for q in last if abs(q[0]) > 40])
+            if len(far) >= 6:
+                a_, b_, c_ = np.polyfit(far[:, 0], far[:, 2], 2)
+                sv = float(far[-1, 0]); zprev = np.inf
+                while abs(sv - far[-1, 0]) < 120:
+                    zc = a_ * sv * sv + b_ * sv + c_
+                    if zc - float(np.interp(sv, st, zmax)) < 1. or zc > zprev:
+                        break
+                    zprev = zc; sv += step
+                ends.setdefault(step, []).append(sv)
+            pts_ += last
+        pts_ = sorted(set(pts_))
+        cables[side] = np.array(pts_) if pts_ else np.zeros((0, 3))
+    if any(len(c_) < 10 for c_ in cables.values()) or len(ends) < 2:
+        raise SystemExit(f'The survey does not show the cables of {args.name!r} clearly enough to follow.')
+    s_lo, s_hi = float(np.mean(ends[-1])), float(np.mean(ends[1]))
+    spans = sorted([(abs(s_lo), 'lo'), (abs(s_hi), 'hi')])
+    back, main = spans[0][0], spans[1][0]
+    loop_end = s_lo if spans[0][1] == 'lo' else s_hi
+    anchor_end = s_hi if loop_end == s_lo else s_lo
+    za_ = lambda sv: float(np.interp(sv, st, za)); zb_ = lambda sv: float(np.interp(sv, st, zb)); gap_ = lambda sv: float(np.interp(sv, st, gaps))
+    edge = lambda side, sv: side * (gap_(sv) / 2 + (wa if side < 0 else wb) / 2)
+    zdk = lambda side, sv: za_(sv) if side < 0 else zb_(sv)
+    # Smooth each cable plane and close it at the deck ends (its outer edge, deck level).
+    cable_fn = {}
+    for side, c_ in cables.items():
+        c_ = c_[(c_[:, 0] > s_lo) & (c_[:, 0] < s_hi)]
+        cs = np.concatenate([[s_lo], c_[:, 0], [s_hi]])
+        co = np.concatenate([[edge(side, s_lo)], ndimage.median_filter(c_[:, 1], 5), [edge(side, s_hi)]])
+        cz = np.concatenate([[zdk(side, s_lo)], ndimage.median_filter(c_[:, 2], 5), [zdk(side, s_hi)]])
+        k_ = int(np.searchsorted(cs, 0.)); o_ = float(np.interp(0., cs, co))
+        cs = np.insert(cs, k_, 0.); co = np.insert(co, k_, o_); cz = np.insert(cz, k_, ztop - 1.5)
+        cable_fn[side] = (cs, co, cz)
+    depth = max(3., main / 70)
+    # Tower footprint: cells within 15 m of the highest return and within 10 m of its height, in the local frame.
+    ys_, xs_ = np.mgrid[0:G['dsm'].shape[0], 0:G['dsm'].shape[1]]
+    X = G['origin'][0] + (xs_ + .5) * G['res']; Y = G['origin'][1] + (ys_ + .5) * G['res']
+    sel = (np.hypot(X - T[0], Y - T[1]) < 15) & np.nan_to_num(G['dsm'] >= ztop - 10)
+    ut, nt = at(us, 0.), at(ns, 0.)
+    fa = (X[sel] - T[0]) * ut[0] + (Y[sel] - T[1]) * ut[1]; fc = (X[sel] - T[0]) * nt[0] + (Y[sel] - T[1]) * nt[1]
+    La = float(max(8., np.ptp(fa) + G['res'])); Lc = float(max(8., np.ptp(fc) + G['res']))
+    Tc = T + ut * float((fa.max() + fa.min()) / 2) + nt * float((fc.max() + fc.min()) / 2)
+    ring_ = Tc + np.array([[math.cos(a_) * r_, math.sin(a_) * r_] for r_ in (30, 40, 50) for a_ in np.linspace(0, 2 * math.pi, 16, endpoint=False)])
+    water = float(np.nanmin(sample(G, 'dsm', ring_[:, 0], ring_[:, 1]))) < -DATUM + 3
+    base = (-DATUM if water else float(np.nanmin(sample(G, 'dtm', ring_[:, 0], ring_[:, 1])))) - 2
+    full = collections.Counter(str(t.get('bridge:name') or t.get('name') or '') for t, _ in ways).most_common(1)[0][0] or args.name
+    qid = args.wikidata or next((t.get('wikidata') for t, _ in ways if t.get('wikidata')), None)
+    facts = wikidata.facts({'wikidata': qid}) if qid else bridge_facts(full if args.name.lower() in full.lower() else args.name)
+    steel = paint({'colours': [args.colour]} if args.colour else facts)
+    origin = [round(float(at(mids, 0.)[0]), 2), round(float(at(mids, 0.)[1]), 2), 0.]
+    o2 = np.array(origin[:2])
+    P = lambda sv, off, z: (*(at(mids, sv) + at(ns, sv) * off - o2), z)
+    TP = lambda a_, c_, z: (*(Tc + ut * a_ + nt * c_ - o2), z)
+    leg_a, leg_c = La * .42, Lc * .42
+    corners = [(sa * (La - leg_a) / 2, sc * (Lc - leg_c) / 2) for sa in (-1, 1) for sc in (-1, 1)]
+    r_cable = max(.15, main / 1000)
+
+    def build(m, lod, mode):
+        # Tower: four legs on the measured top footprint, shear links, the saddle housing; a pile cap in water.
+        if lod < 3:
+            for ca, cc in corners:
+                m.prism([TP(ca + sa * leg_a / 2, cc + sc * leg_c / 2, 0)[:2] for sa, sc in ((-1, -1), (1, -1), (1, 1), (-1, 1))], base, ztop - .5, steel)
+            for zs in np.arange(base + 30, ztop - 8, 15. if lod < 2 else 30.):
+                for i1, i2 in ((0, 1), (2, 3), (0, 2), (1, 3)):
+                    m.beam(TP(*corners[i1], zs), TP(*corners[i2], zs), 1.2, 2., steel)
+            m.prism([TP(sa * La / 2, sc * Lc / 2, 0)[:2] for sa, sc in ((-1, -1), (1, -1), (1, 1), (-1, 1))], ztop - 6, ztop, steel)
+        else:
+            m.prism([TP(sa * La / 2, sc * Lc / 2, 0)[:2] for sa, sc in ((-1, -1), (1, -1), (1, 1), (-1, 1))], base, ztop, steel)
+        if water:
+            m.prism([TP(sa * La * .8, sc * Lc * .8, 0)[:2] for sa, sc in ((-1, -1), (1, -1), (1, 1), (-1, 1))], -DATUM - 2, -DATUM + 4, 'concrete')
+        if mode != 'visual':
+            return
+        step = 10. if lod <= 1 else 30. if lod == 2 else 60.
+        ss = np.append(np.arange(s_lo, s_hi, step), s_hi)
+        # Box girders under each deck, cross beams between them.
+        for side, w_ in (((-1, wa), (1, wb)) if O is not None else ((-1, wa),)):
+            off = (lambda sv: -gap_(sv) / 2) if side < 0 else (lambda sv: gap_(sv) / 2)
+            for s_a, s_b in zip(ss, ss[1:]):
+                m.beam(P(s_a, off(s_a), zdk(side, s_a) - .3 - depth / 2), P(s_b, off(s_b), zdk(side, s_b) - .3 - depth / 2), w_, depth, steel)
+            if args.deck:
+                for s_a, s_b in zip(ss, ss[1:]):
+                    m.quad([P(s_a, off(s_a) - w_ / 2, zdk(side, s_a)), P(s_b, off(s_b) - w_ / 2, zdk(side, s_b)),
+                            P(s_b, off(s_b) + w_ / 2, zdk(side, s_b)), P(s_a, off(s_a) + w_ / 2, zdk(side, s_a))], 'asphalt')
+        if O is not None and lod < 3:
+            for sv in np.arange(s_lo + 15, s_hi - 5, 30.):
+                if abs(sv) < La / 2 + 4 or gap_(sv) < (wa + wb) / 2 + 1:
+                    continue
+                zc = (za_(sv) + zb_(sv)) / 2 - .3 - depth / 2
+                m.beam(P(sv, -gap_(sv) / 2 + wa / 2, zc), P(sv, gap_(sv) / 2 - wb / 2, zc), 2.5, depth * .8, steel)
+        # Cables, suspenders to the outer deck edges, the loop under the decks at the back-span end.
+        cstep = 5. if lod == 0 else 10. if lod < 3 else 20.
+        cs_ = np.append(np.arange(s_lo, s_hi, cstep), s_hi)
+        for side, (cs, co, cz) in cable_fn.items():
+            pts_ = [P(sv, float(np.interp(sv, cs, co)), float(np.interp(sv, cs, cz))) for sv in cs_]
+            m.tube(pts_, r_cable * (1 if lod < 3 else 2), steel, 10 if lod == 0 else 6)
+            if lod < 3:
+                for sv in np.arange(s_lo + 10, s_hi - 5, 10.):
+                    if abs(sv) < La / 2 + 3:
+                        continue
+                    zc = float(np.interp(sv, cs, cz)); zd = zdk(side, sv)
+                    if zc - zd > 1.5:
+                        m.tube([P(sv, float(np.interp(sv, cs, co)), zc), P(sv, edge(side, sv), zd)], .09 if lod == 0 else .15, steel, 4)
+        R_ = (edge(1, loop_end) - edge(-1, loop_end)) / 2; mid_off = (edge(1, loop_end) + edge(-1, loop_end)) / 2
+        zl = (za_(loop_end) + zb_(loop_end)) / 2
+        th = np.linspace(0, math.pi, 13 if lod == 0 else 7)
+        m.tube([P(loop_end, mid_off - R_ * math.cos(t_), zl - (depth + 2) * math.sin(t_)) for t_ in th], r_cable * (1 if lod < 3 else 2), steel, 10 if lod == 0 else 6)
+
+    legs = [Polygon([np.array(TP(ca + sa * leg_a / 2, cc + sc * leg_c / 2, 0)[:2]) + o2 for sa, sc in ((-1, -1), (1, -1), (1, 1), (-1, 1))]) for ca, cc in corners]
+    if args.deck:
+        cut = shapely.union_all([LineString([np.array(P(sv, s_ * gap_(sv) / 2, 0)[:2]) + o2 for sv in np.arange(s_lo, s_hi + .1, 5.)]).buffer((wa if s_ < 0 else wb) / 2 + 2, cap_style=2)
+                                 for s_ in ((-1, 1) if O is not None else (0,))] + legs)
+    else:
+        cut = shapely.union_all(legs).buffer(1., join_style=2)
+    pid = args.id or slug(args.name) + '-bridge'
+    top_above_water = ztop + DATUM
+    source = {'id': pid, 'name': args.name, 'origin_enu_m': origin, 'cut': mapping(cut.simplify(.05)),
+              'reservation': {'id': 'landmark/' + pid, 'footprint': mapping(cut.buffer(1., join_style=2).simplify(.05))},
+              'reservation_note': 'OpenBuild structures: the deck corridors and tower' if args.deck else 'OpenBuild structures: the tower legs only (the generated road stays the deck)',
+              'sources': [{'what': f'Carriageways from {len(ways)} OSM bridge way(s) ({len(roads)} road line(s))', 'url': 'https://www.openstreetmap.org/', 'licence': 'ODbL 1.0', 'date_fetched': 'workspace OSM snapshot'},
+                          {'what': f'Deck heights, tower position, footprint and top, cable planes: USGS 3DEP lidar, {G["points"]} points', 'url': lidarshape.BASE, 'licence': 'Public domain', 'date_fetched': 'cached EPT nodes'}]
+                         + ([{'what': f'Facts of {facts["qid"]}', 'url': facts['url'], 'licence': 'CC0 1.0', 'date_fetched': 'downloads/wikidata'}] if facts and 'error' not in facts else []),
+              'dimensions': {'kind': 'self-anchored suspension', 'decks': 2 if O is not None else 1, 'deck_width_m': [round(wa, 1)] + ([round(wb, 1)] if O is not None else []),
+                             'deck_gap_m_at_tower': round(gap_(0.), 1), 'span_m': round(main, 1), 'back_span_m': round(back, 1),
+                             'towers': [{'station_m': round(0. - s_lo, 1), 'top_m': round(ztop, 1), 'above_water_m': round(top_above_water, 1) if water else None,
+                                         'footprint_m': [round(La, 1), round(Lc, 1)], 'xy_enu_m': [round(float(Tc[0]), 1), round(float(Tc[1]), 1)]}],
+                             'deck_m': [round(float(min(za[(st >= s_lo) & (st <= s_hi)].min(), zb[(st >= s_lo) & (st <= s_hi)].min())), 1),
+                                        round(float(max(za[(st >= s_lo) & (st <= s_hi)].max(), zb[(st >= s_lo) & (st <= s_hi)].max())), 1)],
+                             'deck_at_tower_m': [round(za_(0.), 1)] + ([round(zb_(0.), 1)] if O is not None else []),
+                             'decks_at_ends_m': {'back': [round(za_(loop_end), 1), round(zb_(loop_end), 1)], 'main': [round(za_(anchor_end), 1), round(zb_(anchor_end), 1)]},
+                             'cable': {'diameter_m': round(2 * r_cable, 2), 'samples': {str(k): int(len(v)) for k, v in cables.items()},
+                                       'offsets_at_tower_m': [round(float(np.interp(0, *cable_fn[s_][:2])), 1) for s_ in (-1, 1)],
+                                       'offsets_at_ends_m': [round(edge(-1, anchor_end), 1), round(edge(1, anchor_end), 1)]},
+                             'girder_depth_m': round(depth, 2), 'anchorages_m': [0., round(s_hi - s_lo, 1)]},
+              'authored_dimensions': {'rules': 'four legs, each 42% of the measured top footprint, straight to the base, shear links every 15 m, saddle housing 6 m; '
+                                               'box girders span/70 deep under each deck; cross beams every 30 m; suspenders every 10 m to the outer deck edges; '
+                                               'cable span/500 thick, anchored in the decks at the main-span end and looped under them at the back-span end'},
+              'generator_files': TOOL_FILES, 'terrain_policy': 'Retain underlying terrain; the tower stands 2 m below the measured ground or water.'}
+    if args.colour:
+        source['sources'].append({'what': f'Paint colour {args.colour}, given by the operator (--colour)', 'url': '', 'licence': 'n/a', 'date_fetched': 'n/a'})
+    notes = ['Measured: deck heights per carriageway, tower position, top and footprint, cable planes (offset and height) and the span ends (USGS 3DEP lidar). Mapped: carriageways (OSM).',
+             'Rule-based: leg layout, shear links, girder and cross-beam proportions, suspender spacing, cable thickness and the loop at the back-span end (structures.py).']
+    keep = (st >= s_lo - 20) & (st <= s_hi + 20)
+    measured = {'note': 'stations along the carriageway nearest the tower, 0 at the tower, metres; offsets across the mid-line between the decks',
+                'cable_samples': {str(k): [[round(float(v), 1) for v in row] for row in c_] for k, c_ in cables.items()},
+                'decks': [[round(float(a_), 1), round(float(b_), 1), round(float(c_), 1)] for a_, b_, c_ in zip(st[keep][::5], za[keep][::5], zb[keep][::5])],
+                'span_ends_m': [round(s_lo, 1), round(s_hi, 1)], 'tower_top_m': round(ztop, 1)}
+    return finish(args, source, build, notes, {'lidar_points': G['points'], 'nodes': G['receipts'], 'wikidata': facts, 'measured': measured})
 
 
 # --------------------------------------------------------------------------------------------- lattice tower
@@ -482,6 +768,7 @@ def main():
     b.add_argument('--deck', action='store_true', help='include the deck surface and cut the generated road out')
     b.add_argument('--wikidata', help='Wikidata item of the bridge (default: an OSM element of its name, else a Wikidata search)')
     b.add_argument('--near', help='latitude,longitude: of a bridge with several spans under one name, build the one nearest this point')
+    b.add_argument('--colour', choices=sorted(COLOURS), help='paint colour when Wikidata has none or it is wrong (recorded in the receipt)')
     t = sub.add_parser('tower', help='a lattice tower at a point')
     t.add_argument('--at', required=True, help='latitude,longitude of the tower')
     t.add_argument('--name', required=True)

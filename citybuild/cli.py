@@ -301,7 +301,7 @@ def cmd_structure(a):
     extra = ['--render'] if a.render else []
     if a.kind == 'bridge':
         cmd = python(OPENBUILD / 'structures.py', 'bridge', a.name, *(['--deck'] if a.deck else []), *(['--wikidata', a.wikidata] if a.wikidata else []),
-                     *(['--near', a.at] if a.at else []), *extra)
+                     *(['--near', a.at] if a.at else []), *(['--colour', a.colour] if a.colour else []), *extra)
     else:
         if not a.at:
             raise SystemExit('A tower needs --at LAT,LON')
@@ -630,6 +630,8 @@ def parser():
     s.add_argument('--deck', action='store_true', help='bridge: include the deck and cut the generated road out')
     s.add_argument('--at', help='tower: latitude,longitude; bridge: of several spans under one name, the one nearest this point')
     s.add_argument('--legs', type=int, default=3); s.add_argument('--wikidata', help='Wikidata item (default: through OSM, or a name search for bridges)')
+    s.add_argument('--colour', choices=['black', 'blue', 'gray', 'green', 'grey', 'orange', 'red', 'silver', 'white'],
+                   help='bridge: paint colour when Wikidata has none (recorded in the receipt)')
     s.add_argument('--render', action='store_true'); s.add_argument('--device', default='CPU'); s.add_argument('--threads', type=int, default=0); s.add_argument('--samples', type=int, default=24)
     s.set_defaults(func=cmd_structure)
 
