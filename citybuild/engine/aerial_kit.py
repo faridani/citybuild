@@ -3,7 +3,10 @@ orthoimagery). Only a colour per roof leaves this module: the median of the roof
 to a small palette of restrained roof swatches. No image pixel goes into a texture or a mesh.
 
 Images are fetched per box with the ArcGIS ImageServer exportImage call in EPSG:4326, which is linear in the city's
-local metres (world.py), and cached with receipts."""
+local metres (world.py), with adjustAspectRatio=false: by default the service widens the latitude span until degree
+pixels are square (26% more than asked at San Francisco's latitude), which put every roof's sample off north-south by
+up to an eighth of the box. Images are cached with receipts under a name that carries a hash of the request, so an
+image fetched with other parameters is never reused."""
 import hashlib
 import io
 import json
@@ -60,11 +63,11 @@ class Imagery:
         if w > 4000 or h > 4000:
             raise ValueError('image larger than the service allows (4000 px); use a coarser res or a smaller box')
         self.cache.mkdir(parents=True, exist_ok=True)
-        path = self.cache / f'{name}.png'
+        q = {'bbox': f'{self.lon + x0 / self.east},{self.lat + y0 / self.north},{self.lon + x1 / self.east},{self.lat + y1 / self.north}',
+             'bboxSR': 4326, 'imageSR': 4326, 'size': f'{w},{h}', 'format': 'png', 'adjustAspectRatio': 'false', 'f': 'image'}
+        url = self.service + '/exportImage?' + urllib.parse.urlencode(q)
+        path = self.cache / f'{name}-{hashlib.sha256(url.encode()).hexdigest()[:10]}.png'
         if not path.exists():
-            q = {'bbox': f'{self.lon + x0 / self.east},{self.lat + y0 / self.north},{self.lon + x1 / self.east},{self.lat + y1 / self.north}',
-                 'bboxSR': 4326, 'imageSR': 4326, 'size': f'{w},{h}', 'format': 'png', 'f': 'image'}
-            url = self.service + '/exportImage?' + urllib.parse.urlencode(q)
             last = None
             for k in range(5):
                 try:
