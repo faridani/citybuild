@@ -92,8 +92,10 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    trees or outside the survey are counted apart, not compared), per tile and overall (`reports/quality.md`, `.json`,
    `-map.png`), with the measured roof shapes, tree crowns, unmapped structures and footprints the survey does not see.
 10. **openbuild** (`openbuild/candidates.py`, `openbuild.py`, `lidarshape.py`, `wikidata.py`, `preview.py`,
-   `validate.py`): candidates are buildings with two or more mapped `building:part` shapes (with `--notable` also single
-   outlines OSM marks with a wikidata, historic or tourism tag). Each part's top, roof shape and pitch are measured from
+   `validate.py`, `interest.py`): candidates are buildings with two or more mapped `building:part` shapes (with `--notable`
+   also single outlines OSM marks with a wikidata, historic or tourism tag; with `--interesting` also single outlines of
+   100 m2 or more that are civic, cultural, religious, school, hospital, transport or hotel buildings, 25 m or 7 levels
+   tall, heritage or built before 1946, domed, spired or towered, or named on 400 m2 or more; each row records why). Each part's top, roof shape and pitch are measured from
    the dense survey (octree depth 10, 0.5 m grids; clean single-return, non-foliage cells at least 1 m from another
    part's wall); a measured top replaces a mapped one that is more than max(2 m, 10%) off when the roof reads as one
    surface; mapped domes keep their shape with a measured rise and profile; a single outline with two or more measured

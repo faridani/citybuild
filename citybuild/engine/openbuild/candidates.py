@@ -3,19 +3,23 @@ building:part shapes, at least one with its own height, min_height, levels or ro
 OpenBuild package can usefully replace in the generated city; a single outline is better served by the tile generator's
 facade kit. Nearest the city origin first.
 
-    python -B candidates.py <out.txt> [--notable]   one "<osm key> <package id> <parts>" per line (CITYBUILD_WORKSPACE set)
+    python -B candidates.py <out.txt> [--notable] [--interesting]   one "<osm key> <package id> <parts>" per line
+                                                                     (CITYBUILD_WORKSPACE set)
 
 --notable adds buildings mapped as a single outline that OSM marks as notable (a wikidata, historic or tourism tag) and
 that cover at least 150 m2: with the lidar survey (lidarshape.py) OpenBuild measures their levels and roofs.
+--interesting (implies --notable) also adds single outlines that interest.py admits: civic, cultural, religious, school
+and hotel buildings, tall ones, heritage, domes and towers, and large named buildings. Each row records why.
 
 Also writes <out>.json with the name, part count, area and centre of each. Deterministic; reads only the OSM snapshot
 index that snapshot.py keeps (it is built here once, before any worker starts)."""
 import sys,json,re,math
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-out=Path(sys.argv[1]);out.parent.mkdir(parents=True,exist_ok=True);NOTABLE='--notable' in sys.argv[2:]
+out=Path(sys.argv[1]);out.parent.mkdir(parents=True,exist_ok=True);INTERESTING='--interesting' in sys.argv[2:];NOTABLE=INTERESTING or '--notable' in sys.argv[2:]
 from common import BOUNDS
 import snapshot
+from interest import reasons
 from shapely.geometry import shape
 from shapely.strtree import STRtree
 OWN=('height','min_height','building:levels','roof:shape','roof:height','building:min_level')
@@ -33,12 +37,14 @@ for e in els:
     hits=[parts[keep[i]] for i in tree.query(g.buffer(.5),predicate='contains')]
     massing=len(hits)>=2 and any(any(k in h['tags'] for k in OWN) for h in hits)
     notable=NOTABLE and not hits and g.area>=150 and any(k in t for k in ('wikidata','historic','tourism'))
-    if not (massing or notable):continue
+    why=['massing'] if massing else ['notable'] if notable else reasons(t,g.area) if INTERESTING and not hits else []
+    if not why:continue
     name=str(t.get('name','')).strip();pid=(slug(name) if name else e['key'].replace('/','-'))+'-osm'
     if pid in used:pid=pid[:-4]+'-'+e['key'].split('/')[1]+'-osm'
     used.add(pid)
-    rows.append({'key':e['key'],'id':pid,'name':name or None,'parts':len(hits),'area_m2':round(g.area,1),'centre_enu_m':[round(c.x,1),round(c.y,1)]})
+    rows.append({'key':e['key'],'id':pid,'name':name or None,'parts':len(hits),'area_m2':round(g.area,1),'centre_enu_m':[round(c.x,1),round(c.y,1)],'why':why})
 rows.sort(key=lambda r:(math.hypot(*r['centre_enu_m']),r['key']))
 out.write_text(''.join(f"{r['key']} {r['id']} {r['parts']}\n" for r in rows))
 out.with_suffix('.json').write_text(json.dumps({'schema':'citybuild-openbuild-candidates/1','buildings':rows},indent=1))
 print('CANDIDATES',len(rows),'buildings,',sum(r['parts'] for r in rows),'parts',flush=True)
+if INTERESTING:print('BY RULE',' '.join(f"{k}={sum(1 for r in rows if r['why'][0]==k)}" for k in ('massing','notable','civic','tall','heritage','roof','named')),flush=True)
