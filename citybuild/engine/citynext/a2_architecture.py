@@ -311,13 +311,23 @@ class Assemblies:
     for tier,(foot,low,high) in enumerate(tiers):
         if gable and tier==0:
             gab=measured if measured is not None else Gable(foot,gable,high,gable['ridge_m']-gable['eave_m']);simple=foot.simplify(2.0,preserve_topology=True)
+            if measured is not None or foot.area<150:
+                # Far meshes carry a measured roof other than a gable, and any small house's gable, as one block to mid-roof:
+                # from the far LOD's distance a roof reads as its mass, and dense tiles keep to the 20,000-triangle far budget.
+                far.prism(simple,low,(high+gab.ridge)/2 if gab.ridge else high,body,top=colour or 'slate');simple=Polygon()
             for poly in polys(simple):
                 poly=shapely.geometry.polygon.orient(poly,sign=1)
                 for ring in [poly.exterior]+list(poly.interiors):
                     pts=list(ring.coords)
                     for a,b in zip(pts,pts[1:]):far.wall(a[:2],b[:2],low,high,body);gab.band(far,a[:2],b[:2],lambda p:high,body)
             for half in gab.halves(simple):far.surface(half,gab.z,(colour or 'slate') if gable.get('shape','gable') in ('gable','hip','pyramid','mansard','gambrel') else flat_mat)
-        else:far.prism(foot.simplify(2.0,preserve_topology=True),low,high,body,top=flat_mat);mesh.surface(foot.buffer(-.04,join_style=2),high+.12,flat_mat)
+        else:
+            if not levels or tier==0:far.prism(foot.simplify(2.0,preserve_topology=True),low,high,body,top=flat_mat)
+            elif tier==len(tiers)-1:
+                # Far meshes keep a measured stepped building's base and its tallest level only (the far budget).
+                ff=foot.simplify(3.0,preserve_topology=True)
+                if ff.area>=25:far.prism(ff,tiers[0][2],high,body,top=flat_mat)
+            mesh.surface(foot.buffer(-.04,join_style=2),high+.12,flat_mat)
         tierfloors=max(1,round((high-low)/fh));tfh=(high-low)/tierfloors
         for poly in polys(foot):
             poly=shapely.geometry.polygon.orient(poly,sign=1);rings=[list(poly.exterior.coords)]+[list(r.coords) for r in poly.interiors]
