@@ -48,6 +48,8 @@ def finish(name,root=NEXT):
         if file in m['files']:m['files'].remove(file)
         m['payload_sha256'].pop(file,None)
         m['stats']['meshes'].pop(role)
+        # The file goes with its record: an empty mesh left in the folder is not part of the package.
+        (root/name/file).unlink(missing_ok=True)
     if empty:m['omitted_empty_mesh_roles']=empty;write_json(path,m,True)
     # Earlier independent stages may retain valid transport or entry meshes
     # across an adaptive-only update. Count those actual mesh records again.

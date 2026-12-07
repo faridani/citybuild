@@ -316,10 +316,12 @@ def generate(name,output_root=None,adapter=None):
     for role,m in roles.items():
         if m.parts:meshes[role]=m.write(folder/(role+'.glb.gz'))
     if far.parts:meshes['far']=far.write(folder/'far.glb.gz')
-    # Retire only this generator's former uncompressed role files after writing replacements.
+    # Retire this generator's former role files after writing replacements: uncompressed ones always, and compressed
+    # ones of roles this run did not write. A package staged from an older version (a4_packages.stage copies it) would
+    # otherwise keep, say, paint for roads the tile no longer has, and later stages would read it as this run's.
     for role in list(roles)+['far']:
-        old=folder/(role+'.glb')
-        if old.exists():old.unlink()
+        for old in [folder/(role+'.glb')]+([folder/(role+'.glb.gz')] if role not in meshes else []):
+            if old.exists():old.unlink()
     graph=roads.graph(clip)
     if adapter and hasattr(adapter,'cuts'):graph=adapter.cuts.graph(graph,clip)
     write_json(folder/'roads.json.gz',graph);write_json(folder/'instances.json.gz',instances)
