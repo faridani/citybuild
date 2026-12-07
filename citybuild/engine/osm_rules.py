@@ -5,7 +5,9 @@ underground(tags)  location=underground, indoor or underwater, or building=under
                    also a negative layer with no positive height or building:levels and no location of its own.
                    OSM also puts some standing buildings at layer -1 (under a street, a parking deck or a freeway), so
                    the tile generator, which would lose them, calls it with by_layer=False.
-built(tags)        False for building (or building:part) no, proposed, demolished, destroyed, razed or removed."""
+built(tags)        False unless a building or building:part tag says it stands: absent, or no, proposed, demolished,
+                   destroyed, razed or removed (building=tower with building:part=no, as on Sutro Tower, is a building
+                   that is not a part: it stands)."""
 BELOW = ('underground', 'indoor', 'underwater')
 GONE = ('no', 'proposed', 'demolished', 'destroyed', 'razed', 'removed')
 
@@ -32,6 +34,5 @@ def underground(tags, by_layer=True):
 
 
 def built(tags):
-    """False when the outline is mapped as no building or one that is gone or not yet built."""
-    kind = tags.get('building:part') if 'building:part' in tags else tags.get('building')
-    return str(kind or '').strip().lower() not in GONE
+    """True when its building or building:part tag says it stands (neither no nor gone nor not yet built)."""
+    return any(k in tags and str(tags[k]).strip().lower() not in GONE for k in ('building', 'building:part'))

@@ -119,7 +119,10 @@ class Engine(unittest.TestCase):
         self.assertEqual(underground({'building': 'yes', 'layer': '1'}), '')
         self.assertEqual(underground({'building': 'yes'}), '')
         self.assertTrue(built({'building': 'yes'}) and built({'building:part': 'yes'}) and built({'building': 'construction'}))
+        self.assertTrue(built({'building': 'tower', 'building:part': 'no'}))      # a building, not a part (Sutro Tower)
+        self.assertTrue(built({'building': 'no', 'building:part': 'yes'}))        # a part, not an outline
         self.assertFalse(built({'building': 'no'}) or built({'building': 'demolished'}) or built({'building:part': 'no'}))
+        self.assertFalse(built({'building': 'no', 'building:part': 'no'}) or built({'name': 'Plaza'}))
 
 
 if __name__ == '__main__':
