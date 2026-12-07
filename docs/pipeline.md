@@ -27,7 +27,8 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    `domain.coastline_islands` every piece the coastline draws as land: land lies left of an OSM coastline), county
    boundary and bridge corridors; every feature normalised into local metres and partitioned into 500 m tiles with a 100 m halo
    (`data/Tiles/<tile>.json.gz`, layers `roads`, `controls`, `buildings`, `parcels`, `landcover`, `trees`, `furniture`,
-   `transit`, `osm_transit`, `stops`, `pois`, `landmarks`); building heights from OSM or the city's lidar survey; the
+   `transit`, `osm_transit`, `stops`, `pois`, `landmarks`; an OSM footprint marked as under the ground, as no building
+   or as a gone one is left out, `engine/osm_rules.py` without its layer rule); building heights from OSM or the city's lidar survey; the
    style plan that gives every building one of 19 styles and a colour scheme no neighbour within 8 m repeats.
    `--checks` adds the data validation (elevation coverage, tile seams, spot heights, scope points) and the engineering
    audit of unsupported structures.

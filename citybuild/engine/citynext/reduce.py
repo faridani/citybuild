@@ -172,10 +172,18 @@ def normalize():
     def add(layer,ident,g,props):
         if g is None or g.is_empty or not g.intersects(domain_halo):return
         features.append({'id':ident,'layer':layer,'geometry':mapping(g),'properties':props,'_g':g})
+    # A footprint OSM marks as under the ground (a station or platform under a street or plaza), as no building or as one
+    # that is gone stands nowhere: it is neither a building of its own nor the tags of a surveyed footprint (osm_rules.py).
+    # A negative layer alone does not count here: OSM puts some standing hillside buildings at layer -1 too. Such footprints
+    # stay in the search tree, so that ties between the others resolve as before, and are passed over.
+    from osm_rules import underground,built
+    skipped=collections.Counter();nowhere=set()
     for e,g,t in osm:
         ident=f'osm/{e["type"]}/{e["id"]}'
         if 'building' in t or 'building:part' in t:
-            if list(polygons(g)):ob.append((ident,g,t))
+            if list(polygons(g)):
+                ob.append((ident,g,t));below=underground(t,by_layer=False) or ('' if built(t) else 'not built')
+                if below:skipped['osm_left_out: '+below]+=1;nowhere.add(ident)
         if 'highway' in t or ('railway' in t and g.geom_type!='Point'):
             if g.geom_type=='Point':add('controls',ident,g,{'tags':t})
             elif t.get('highway') not in ['proposed','construction','platform']:
@@ -197,7 +205,7 @@ def normalize():
     for r in civic_rows('assessor'):
         a={k:v for k,v in r.items() if k!='the_geom'};ass[r['parcel_number']]=a
         if r.get('the_geom'):ass_pts.append((project(shape(r['the_geom'])),a))
-    at=STRtree([g for g,a in ass_pts]);ot=STRtree([g for ident,g,t in ob]);matched=set();counts=collections.Counter()
+    at=STRtree([g for g,a in ass_pts]);ot=STRtree([g for ident,g,t in ob]);matched=set();counts=collections.Counter(skipped)
     for ri,r in enumerate(civic_rows('buildings')):
         if 'shape' not in r:continue
         g=project(shape(r['shape']))
@@ -212,7 +220,9 @@ def normalize():
             if len(ids):a=ass_pts[int(ids[0])][1];counts['assessor_spatial']+=1
         tags={};osmid=None;best=0
         for ix in ot.query(g,predicate='intersects'):
-            ident,og,t=ob[int(ix)];overlap=g.intersection(og).area
+            ident,og,t=ob[int(ix)]
+            if ident in nowhere:continue
+            overlap=g.intersection(og).area
             score=min(overlap/max(g.area,.01),overlap/max(og.area,.01))
             if score>best and score>.5:best=score;tags=t;osmid=ident
         if osmid:matched.add(osmid);counts['osm_matched']+=1
@@ -234,7 +244,7 @@ def normalize():
     # Current OSM fills holes in the older city footprint survey, including newer towers.
     civic_buildings=[f for f in features if f['layer']=='buildings'];bt=STRtree([f['_g'] for f in civic_buildings])
     for ident,g,t in ob:
-        if ident in matched or not g.intersects(domain):continue
+        if ident in matched or ident in nowhere or not g.intersects(domain):continue
         if any(g.intersection(civic_buildings[int(i)]['_g']).area>.5*g.area for i in bt.query(g,predicate='intersects')):continue
         h=number(t.get('height'));floors=number(t.get('building:levels'))
         add('buildings',ident,g,{'height_m':h or max(3,(floors or 2)*3.1),'height_source':'OSM height' if h else 'inferred storeys/default','storeys':floors,'year_built':number(t.get('start_date')),'use':t.get('building','unknown'),'name':t.get('name'),'tags':t,'footprint_area_m2':round(g.area,2),'attribute_source':'OSM'});counts['osm_added']+=1
