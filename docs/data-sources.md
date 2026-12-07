@@ -39,7 +39,9 @@ dataset identifiers, columns and query parameters.
   (`sources.lidar.heights`; `citybuild lidar --heights`), styles from OpenStreetMap building types where no year is known
   (`styles.unknown_year: osm_tags`), and the three Alameda County 2021 lidar collections (each tile reads the collection
   whose index holds points there). El Cerrito north of 37.913 N has no 3DEP lidar; there heights come from
-  OpenStreetMap levels or the 2-storey default.
+  OpenStreetMap levels or the 2-storey default. Its land includes every island the OpenStreetMap coastline draws
+  inside the seven cities (`domain.coastline_islands`): Alameda, Coast Guard Island, Ballena Isle and a San Leandro
+  Bay islet, not only the two islands listed by a point.
 - **Regional mode.** `citybuild region` (config `cities/tahoe-yosemite.json`) reads the 3DEP DEM, LANDFIRE 2024,
   NHDPlus HR, GNIS and OpenStreetMap per 4 km chunk, each response cached with its receipt (URL, time, SHA-256) and
   listed in the chunk's manifest; see [regional.md](regional.md).

@@ -1,0 +1,5 @@
+# Every clone checks out LF line endings, on Windows too: tile cache keys hash the engine's source files, so a
+# workspace must get the same keys whichever machine built it.
+* text=auto eol=lf
+*.jpg binary
+*.png binary

@@ -79,9 +79,11 @@ def main():
     layers = read_json(DATA / 'Tiles' / (a.tile + '.json.gz'))['layers']
     src = {f['id']: f for f in layers.get('buildings', [])}
     rows = []
-    # With a generated package the generated heights are compared too; without one (citybuild's order: roofs before
-    # the first generation) every source footprint of the tile is measured and the model columns stay empty.
-    arch = {r['id']: r for r in read_json(folder / 'architecture.json.gz') if 'base_m' in r} if (folder / 'architecture.json.gz').exists() else {ident: {'archetype': None} for ident in src}
+    # Every source footprint of the tile is measured. With a generated package its heights are compared too; without
+    # one (citybuild's order: roofs before the first generation), or for a footprint the package does not hold yet
+    # (the tile prepared again after it was generated, e.g. with new land), the model columns stay empty.
+    package = {r['id']: r for r in read_json(folder / 'architecture.json.gz') if 'base_m' in r} if (folder / 'architecture.json.gz').exists() else {}
+    arch = {ident: package.get(ident, {'archetype': None}) for ident in src}
     yy, xx = np.mgrid[0:dsm.shape[0], 0:dsm.shape[1]]
     cx = xx + bx[0] + .5
     cy = yy + bx[1] + .5

@@ -21,8 +21,9 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    of Overpass jobs plus the county boundary and hydrants, USGS 3DEP elevation as 2 km TIFF blocks at 2 m, the image
    service's catalogue and point-query spot heights. Cached with receipts in `downloads/city/`.
 2. **prepare** (`citynext/reduce.py elevation|vectors`, `a2_architecture.style_plan`): the 2 m elevation grid
-   (`data/elevation-cm.npy`); land and domain coverage from the coastline, islands, county boundary and bridge
-   corridors; every feature normalised into local metres and partitioned into 500 m tiles with a 100 m halo
+   (`data/elevation-cm.npy`); land and domain coverage from the coastline, islands (a point on each, or with
+   `domain.coastline_islands` every piece the coastline draws as land: land lies left of an OSM coastline), county
+   boundary and bridge corridors; every feature normalised into local metres and partitioned into 500 m tiles with a 100 m halo
    (`data/Tiles/<tile>.json.gz`, layers `roads`, `controls`, `buildings`, `parcels`, `landcover`, `trees`, `furniture`,
    `transit`, `osm_transit`, `stops`, `pois`, `landmarks`); building heights from OSM or the city's lidar survey; the
    style plan that gives every building one of 19 styles and a colour scheme no neighbour within 8 m repeats.

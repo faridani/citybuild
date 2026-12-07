@@ -88,6 +88,24 @@ def _matches(rule,t,g):
     if rule.get('east_of_lon') is not None and not g.centroid.x>xy(rule['east_of_lon'],LAT)[0]:return False
     return True
 
+def coastline_islands(pieces,shore,frame,mainland=None):
+    """The pieces the coastline itself marks as land, besides the mainland: OpenStreetMap draws natural=coastline with
+    land on its left, so a point 5 cm left of a coastline segment lies in a land piece and one 5 cm right of it in
+    water. A piece counts when every segment along it agrees (never water on any side) and it does not touch the frame
+    (a piece cut by the frame is another mainland, left to the seed). shore: the coastline ways' points in drawn order."""
+    left=[];right=[]
+    for pts in shore:
+        p=np.asarray(pts,float)
+        if len(p)<2:continue
+        d=p[1:]-p[:-1];n=np.hypot(d[:,0],d[:,1]);ok=n>.5;mid=(p[1:]+p[:-1])[ok]/2;off=np.column_stack([-d[ok,1],d[ok,0]])/n[ok,None]*.05
+        left.append(mid+off);right.append(mid-off)
+    if not left:return []
+    tree=STRtree(pieces);sides=collections.defaultdict(set)
+    for side,points in [(1,np.concatenate(left)),(-1,np.concatenate(right))]:
+        point,piece=tree.query(shapely.points(points),predicate='within')
+        for i in np.unique(piece):sides[int(i)].add(side)
+    return [pieces[i] for i,s in sorted(sides.items()) if s=={1} and pieces[i] is not mainland and not pieces[i].intersects(frame.exterior)]
+
 def normalize():
     start=time.time();bounds=box(*BOUNDS);elements={}
     for p in sorted((RAW/'osm').glob('*.json')):
@@ -98,13 +116,15 @@ def normalize():
             if key not in elements or len(str(e))>len(str(elements[key])):elements[key]=e
     assert len(elements)>10000,'Incomplete OSM snapshot'
     print('OSM unique',len(elements),flush=True)
-    osm=[];coast=[];admin=[]
+    osm=[];coast=[];admin=[];shore=[]
     for key,e in elements.items():
         g=osm_geometry(e)
         if g is None or g.is_empty or not g.intersects(bounds):continue
         g=shapely.set_precision(shapely.make_valid(g),.001)
         t=e.get('tags',{})
-        if t.get('natural')=='coastline':coast.extend(lines(g.boundary if list(polygons(g)) else g))
+        if t.get('natural')=='coastline':
+            coast.extend(lines(g.boundary if list(polygons(g)) else g))
+            if e['type']=='way':shore.append([xy(p['lon'],p['lat']) for p in e.get('geometry',[]) if p])   # as drawn: land on the left
         if t.get('boundary')=='administrative' and t.get('admin_level')==str(DOMAIN.get('admin_level',6)) and (not DOMAIN.get('admin_names') or t.get('name') in DOMAIN['admin_names']):admin.append(g)
         osm.append((e,g,t))
     # Coastline plus the rectangular frame closes the peninsula at the south.
@@ -116,6 +136,9 @@ def normalize():
     for isl in DOMAIN.get('islands',[]):
         piece=next((g for g in pieces if g.covers(Point(*xy(isl['lon'],isl['lat'])))),None)
         if piece is not None and piece.area<isl.get('max_area_km2',5)*1e6:extra.append(piece)
+    if DOMAIN.get('coastline_islands'):
+        found=coastline_islands(pieces,shore,bounds,mainland);extra+=found
+        print('coastline islands',len(found),'km2',round(sum(g.area for g in found)/1e6,3),flush=True)
     land=unary_union([mainland]+extra)
     if admin:
         # One county (San Francisco) or the union of the cities a config covers together (domain.admin_names).
@@ -234,7 +257,9 @@ def normalize():
     landmarks=[];bfs=[f for f in features if f['layer']=='buildings'];bt=STRtree([f['_g'] for f in bfs])
     for spec in LANDMARKS:
         name=spec['name'];lat=spec['lat'];lon=spec['lon'];radius=spec.get('radius_m',60);reserve=bool(spec.get('reserve'))
-        pt=Point(xy(lon,lat));hits=list(bt.query(pt.buffer(radius),predicate='intersects'))
+        # In building id order: the tree's own order differs between GEOS builds, and a landmark's tiles must not change
+        # when the same data is prepared again on another machine.
+        pt=Point(xy(lon,lat));hits=sorted(bt.query(pt.buffer(radius),predicate='intersects'),key=lambda i:bfs[int(i)]['id'])
         chosen=[]
         for i in hits:
             f=bfs[int(i)];n=(f['properties'].get('name') or '').lower()
