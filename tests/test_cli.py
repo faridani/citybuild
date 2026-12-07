@@ -102,6 +102,25 @@ class Engine(unittest.TestCase):
         self.assertEqual(reasons({'building': 'garages', 'name': 'Garage Row'}, 900), [])      # dull unless tall
         self.assertEqual(reasons({'building': 'house', 'start_date': '1962'}, 300), [])
 
+    def test_underground_buildings(self):
+        sys.path.insert(0, str(ENGINE))
+        from osm_rules import underground, built
+        station = {'building': 'train_station', 'location': 'underground', 'layer': '-1', 'building:levels:underground': '3'}
+        self.assertEqual(underground(station), 'location=underground')
+        self.assertEqual(underground(station, by_layer=False), 'location=underground')
+        self.assertEqual(underground({'building': 'underground'}), 'building=underground')
+        self.assertEqual(underground({'building': 'yes', 'location': 'indoor'}), 'location=indoor')
+        self.assertTrue(underground({'building': 'yes', 'layer': '-1'}))                          # layer only: no height, no levels
+        self.assertEqual(underground({'building': 'yes', 'layer': '-1'}, by_layer=False), '')     # the generator keeps it
+        self.assertEqual(underground({'building': 'transportation', 'layer': '-1', 'height': '30'}), '')   # under bus ramps
+        self.assertEqual(underground({'building': 'school', 'layer': '-1', 'height': '8'}), '')
+        self.assertEqual(underground({'building': 'yes', 'layer': '-1', 'building:levels': '2'}), '')
+        self.assertEqual(underground({'building': 'yes', 'layer': '-1', 'location': 'surface'}), '')
+        self.assertEqual(underground({'building': 'yes', 'layer': '1'}), '')
+        self.assertEqual(underground({'building': 'yes'}), '')
+        self.assertTrue(built({'building': 'yes'}) and built({'building:part': 'yes'}) and built({'building': 'construction'}))
+        self.assertFalse(built({'building': 'no'}) or built({'building': 'demolished'}) or built({'building:part': 'no'}))
+
 
 if __name__ == '__main__':
     unittest.main()

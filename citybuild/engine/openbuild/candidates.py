@@ -10,8 +10,12 @@ facade kit. Nearest the city origin first.
 that cover at least 150 m2: with the lidar survey (lidarshape.py) OpenBuild measures their levels and roofs.
 --interesting (implies --notable) also adds single outlines that interest.py admits: civic, cultural, religious, school
 and hotel buildings, tall ones, heritage, domes and towers, and large named buildings. Each row records why.
+Whatever selects it, a building OSM puts under the ground is never a candidate (a station under a plaza: ../osm_rules.py,
+location=underground, indoor or underwater, building=underground, or a negative layer with no height or levels), nor is
+one mapped as gone or not yet built. Such a building still takes its id, so every other building keeps the id it had.
 
-Also writes <out>.json with the name, part count, area and centre of each. Deterministic; reads only the OSM snapshot
+Also writes <out>.json with the name, part count, area and centre of each, and the buildings a rule selected that were
+left out as underground or gone (left_out). Deterministic; reads only the OSM snapshot
 index that snapshot.py keeps (it is built here once, before any worker starts)."""
 import sys,json,re,math
 from pathlib import Path
@@ -20,6 +24,7 @@ out=Path(sys.argv[1]);out.parent.mkdir(parents=True,exist_ok=True);INTERESTING='
 from common import BOUNDS
 import snapshot
 from interest import reasons
+from osm_rules import underground,built
 from shapely.geometry import shape
 from shapely.strtree import STRtree
 OWN=('height','min_height','building:levels','roof:shape','roof:height','building:min_level')
@@ -28,7 +33,7 @@ idx=snapshot.index();els=idx['elements']
 parts=[e for e in els if 'building:part' in e['tags'] and e['tags'].get('building:part')!='no']
 geoms=[shape(e['geometry']) for e in parts];keep=[i for i,g in enumerate(geoms) if g.area>=.5]
 tree=STRtree([geoms[i].representative_point() for i in keep])
-rows,used=[],set()
+rows,used,left=[],set(),[]
 for e in els:
     t=e['tags']
     if 'building' not in t or 'building:part' in t:continue
@@ -43,9 +48,12 @@ for e in els:
     name=str(t.get('name','')).strip();pid=(slug(name) or e['key'].replace('/','-'))+'-osm'
     if pid in used:pid=pid[:-4]+'-'+e['key'].split('/')[1]+'-osm'
     used.add(pid)
+    # Left out after its id is taken, so that no other building's id changes (a station's entrance keeps its own).
+    below=underground(t) or ('' if built(t) else 'building='+str(t.get('building')))
+    if below:left.append({'key':e['key'],'id':pid,'name':name or None,'rule':why[0],'left_out':below});continue
     rows.append({'key':e['key'],'id':pid,'name':name or None,'parts':len(hits),'area_m2':round(g.area,1),'centre_enu_m':[round(c.x,1),round(c.y,1)],'why':why})
 rows.sort(key=lambda r:(math.hypot(*r['centre_enu_m']),r['key']))
 out.write_text(''.join(f"{r['key']} {r['id']} {r['parts']}\n" for r in rows))
-out.with_suffix('.json').write_text(json.dumps({'schema':'citybuild-openbuild-candidates/1','buildings':rows},indent=1))
-print('CANDIDATES',len(rows),'buildings,',sum(r['parts'] for r in rows),'parts',flush=True)
+out.with_suffix('.json').write_text(json.dumps({'schema':'citybuild-openbuild-candidates/1','buildings':rows,'left_out':sorted(left,key=lambda r:r['key'])},indent=1))
+print('CANDIDATES',len(rows),'buildings,',sum(r['parts'] for r in rows),'parts; left out',len(left),'underground or gone',flush=True)
 if INTERESTING:print('BY RULE',' '.join(f"{k}={sum(1 for r in rows if r['why'][0]==k)}" for k in ('massing','notable','civic','tall','heritage','roof','named')),flush=True)
