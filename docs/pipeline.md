@@ -107,7 +107,11 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    `generate --resume` cuts it out of the tiles it touches.
 11. **structure** (`openbuild/structures.py`): a suspension bridge from the OSM bridge ways of its name, with the deck
    height, deck width, tower positions and tops, the main cable curve and the anchorages read from the lidar profile
-   along the deck (rules for trusses, suspenders and tower legs); a lattice tower from horizontal lidar slices (leg
+   along the deck (rules for trusses, suspenders and tower legs); a single-tower self-anchored span (fewer than two
+   towers on the straight line; the Bay Bridge's curved east span) measured along its mapped carriageways instead: the
+   tower as the highest return near any of them, each deck's height at its own way, both cable planes followed from the
+   tower to where a fitted parabola meets the decks (rules for the four legs, box girders, cross beams, suspenders and the
+   cable loop); `--colour` paints it where Wikidata has no colour; a lattice tower from horizontal lidar slices (leg
    bearings, taper, platform levels; Wikidata height carries the antenna masts). **import-cityjson**
    (`openbuild/cityjson.py`): an open CityJSON model (LOD1-2) as a landmark package, surfaces triangulated in their own
    planes, materials from their semantics.
