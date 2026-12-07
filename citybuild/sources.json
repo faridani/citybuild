@@ -140,21 +140,21 @@
       "name": "USGS 3DEP lidar point clouds for the Sierra Nevada: CA_SierraNevada_1-14 (2022), CA_PlacerCo_2012, CA_UpperSouthAmerican_Eldorado_2019, CA_CalaverasTuolumne_2011, NV_WestCentralEarthMRI_3/6 (2020)",
       "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/",
       "licence": "Public domain (US Government work)",
-      "used_for": "regional mode (planned, docs/regional.md): tree crowns, town heights and roofs, landform terrain from Lake Tahoe to Yosemite",
+      "used_for": "regional mode: tree crowns from the canopy height model (citybuild region --trees lidar); later town heights and landform terrain",
       "cities": []
     },
     {
       "name": "USGS NHDPlus High Resolution (hydrography)",
       "url": "https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer",
       "licence": "Public domain (US Government work)",
-      "used_for": "regional mode (planned): lakes, rivers and their surface heights",
+      "used_for": "regional mode (citybuild region): lakes and reservoirs at their surface, river areas and streams on the terrain, glaciers as snow",
       "cities": []
     },
     {
-      "name": "LANDFIRE 2024 existing vegetation type, height and cover (LF240 EVT, EVH, EVC)",
-      "url": "https://lfps.usgs.gov/arcgis/rest/services/Landfire_LF240/",
+      "name": "LANDFIRE 2024 existing vegetation cover, height and type (LF2024 EVC, EVH, EVT; CONUS image services)",
+      "url": "https://lfps.usgs.gov/arcgis/rest/services/Landfire_LF2024/",
       "licence": "Public domain (US Government work)",
-      "used_for": "regional mode (planned): ground cover materials and tree density where there is no lidar",
+      "used_for": "regional mode (citybuild region): ground cover materials (rock, sparse, forest, shrub, grass, snow, developed, water) and tree instances from tree cover and height where there is no lidar",
       "cities": []
     },
     {
@@ -166,9 +166,9 @@
     },
     {
       "name": "USGS Geographic Names Information System (GNIS)",
-      "url": "https://edits.nationalmap.gov/arcgis/rest/services/GNIS/MapServer",
+      "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/GeographicNames/DomesticNames/ (DomesticNames_CA_Text.zip, _NV_)",
       "licence": "Public domain (US Government work)",
-      "used_for": "regional mode (planned): names of peaks, lakes and landforms",
+      "used_for": "regional mode (citybuild region): names of summits, cliffs, falls, lakes and valleys with elevations (names.json per chunk)",
       "cities": []
     },
     {

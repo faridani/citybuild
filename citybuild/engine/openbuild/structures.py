@@ -17,6 +17,7 @@ Lattice tower: the point cloud within 60 m is cut into horizontal slices; the lo
 platforms stand where the slice outline widens (crossbars), and a mast continues to the highest return.
 """
 import argparse
+import collections
 import hashlib
 import json
 import math
@@ -201,8 +202,10 @@ def build_bridge(args):
             widths.append(across[i1] - across[i0] + .5)
     if len(widths) >= 5:
         width = float(np.clip(np.median(widths), 12., 40.))
-    qid = args.wikidata or tags0.get('wikidata')
-    facts = wikidata.facts({'wikidata': qid}) if qid else bridge_facts(args.name)
+    qid = args.wikidata or next((t.get('wikidata') for t, _ in ways if t.get('wikidata')), None)
+    # Search by the bridge's full mapped name ("San Francisco-Oakland Bay Bridge", not the short "Bay Bridge").
+    full = collections.Counter(str(t.get('bridge:name') or t.get('name') or '') for t, _ in ways).most_common(1)[0][0] or args.name
+    facts = wikidata.facts({'wikidata': qid}) if qid else bridge_facts(full if args.name.lower() in full.lower() else args.name)
     steel = paint(facts)
     # Cables: the measured highest return between the anchorages (towers bridged by interpolation), which is the main
     # cable itself; the anchorages are where it comes down to the deck outside the outer towers.

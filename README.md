@@ -235,9 +235,33 @@ citybuild: each workspace downloads its own copy with receipts.
 Everything city-specific lives in the config ([citybuild/cities/san-francisco.json](citybuild/cities/san-francisco.json)):
 origin and metres per degree, tile size and bounds, the open-data portal's datasets, the Overpass jobs and county
 boundary, the lidar collection, coastline seed, islands, bridge corridors, landmarks and named districts.
-The geometry engine itself is city-neutral. Today the building stage expects San Francisco's civic layers (footprints
-with lidar heights, assessor roll, land use); a city without them needs a small adapter that fills the same fields
-from OpenStreetMap or Overture. That adapter, and configs for more cities, are welcome contributions.
+The geometry engine itself is city-neutral, and a city does not need a civic portal: `cities/east-bay.json` (Berkeley,
+Albany, El Cerrito, Emeryville, Oakland, Piedmont and Alameda) builds its buildings from OpenStreetMap and Overture
+footprints, measures their heights and roofs from the USGS 3DEP lidar (several survey collections per config; each tile
+reads the one that holds points there), picks styles from OpenStreetMap building types where no year is known, and
+continues San Francisco's tile grid so the two line up across the bay:
+
+```bash
+citybuild init eastbay --city east-bay            # or --around 37.8053,-122.2725,1000 for downtown Oakland
+citybuild -w eastbay run --all                    # fetch, overture, prepare, kit, library, lidar (+ heights), aerial, generate, render
+```
+
+### Open country: the regional mode
+
+Beyond the cities, `citybuild region` builds open country in 4 km chunks on the same grid: terrain from the USGS 3DEP
+DEM at three levels of detail, a ground colour texture from LANDFIRE cover, slope and curvature, lakes, rivers and streams from NHDPlus HR, roads and trails
+from OpenStreetMap, trees as instances from LANDFIRE (or the lidar canopy) and GNIS names, every input with a receipt.
+`cities/tahoe-yosemite.json` covers Lake Tahoe to Yosemite:
+
+```bash
+citybuild init yosemite --city tahoe-yosemite --around 37.7383,-119.5856,6000
+citybuild -w yosemite region --around 37.7383,-119.5856,6000
+citybuild -w yosemite region-render --around 37.7383,-119.5856,6000
+```
+
+[docs/regional.md](docs/regional.md) has what is built and what comes next (towns at full detail, Half Dome and El
+Capitan as landforms from 1 m lidar, OpenStreetMap extracts), and its sources are in
+[docs/data-sources.md](docs/data-sources.md).
 
 ## Limits
 
