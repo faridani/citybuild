@@ -257,7 +257,9 @@ def normalize():
     landmarks=[];bfs=[f for f in features if f['layer']=='buildings'];bt=STRtree([f['_g'] for f in bfs])
     for spec in LANDMARKS:
         name=spec['name'];lat=spec['lat'];lon=spec['lon'];radius=spec.get('radius_m',60);reserve=bool(spec.get('reserve'))
-        pt=Point(xy(lon,lat));hits=list(bt.query(pt.buffer(radius),predicate='intersects'))
+        # In building id order: the tree's own order differs between GEOS builds, and a landmark's tiles must not change
+        # when the same data is prepared again on another machine.
+        pt=Point(xy(lon,lat));hits=sorted(bt.query(pt.buffer(radius),predicate='intersects'),key=lambda i:bfs[int(i)]['id'])
         chosen=[]
         for i in hits:
             f=bfs[int(i)];n=(f['properties'].get('name') or '').lower()
