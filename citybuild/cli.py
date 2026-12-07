@@ -716,9 +716,11 @@ def main(argv=None):
         J.PROGRESS = str(Path(args.progress).expanduser().resolve())
     if args.nice is not None:
         J.NICE = args.nice
+    J.stop_on_sigterm()
     try:
         args.func(args)
     except KeyboardInterrupt:
+        J.stop()
         sys.exit(130)
 
 
