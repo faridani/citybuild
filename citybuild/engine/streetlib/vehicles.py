@@ -207,7 +207,7 @@ def first_pass_car(kind):
             for q in (-.08,.04,.13):rod('Lens optical flute',(x+end*.037,y+q,z-.029),(x+end*.037,y+q,z+.029),.0013,'paint_white' if end>0 else 'signal_red',6)
         box('Number plate backing',(x+end*.021,0,z-.24),(.018,.49,.125),'rubber',.013)
         box('Generic number plate',(x+end*.033,0,z-.24),(.008,.46,.105),'paint_white',.006)
-        text('Invented plate number','GP  214',(x+end*.038,0,z-.24),.059,'metal',(math.pi/2,0,end*math.pi/2))
+        text('Invented plate number','CB  214',(x+end*.038,0,z-.24),.059,'metal',(math.pi/2,0,end*math.pi/2))
         for yy in (-.185,.185):rod('Plate screw',(x+end*.035,yy,z-.201),(x+end*.04,yy,z-.201),.003,'rail',6)
         box('Lower bumper moulding',(end*(L*.485),0,z0+.12),(.15,W*.84,.16),'rubber',.05,4)
         if end>0:
@@ -244,7 +244,7 @@ def truck():
     box('Rear underride bar',(-3.36,0,.43),(.10,2.2,.12),'metal',.023)
     for x in (-3.42,3.43):
         for y in (-.78,.78):box('Truck lens',(x,y,.81),(.025,.25,.13),'lamp' if x>0 else 'signal_red',.03)
-        box('Truck number plate',(x,0,.65),(.015,.46,.12),'paint_white',.008);text('Generic plate','GP  518',(x+.01*(1 if x>0 else -1),0,.65),.06,'metal',(math.pi/2,0,math.pi/2 if x>0 else -math.pi/2))
+        box('Truck number plate',(x,0,.65),(.015,.46,.12),'paint_white',.008);text('Generic plate','CB  518',(x+.01*(1 if x>0 else -1),0,.65),.06,'metal',(math.pi/2,0,math.pi/2 if x>0 else -math.pi/2))
     for y in (-.68,.68):box('Ladder chassis',(0,y,.52),(6.5,.12,.18),'metal',.018)
     return {'id':'box_truck','category':'vehicles','nominal_dimensions_m':[L,W,H],'wheelbase_m':wb,'ground_contacts_enu_m':[[x,s*.99,0] for x in (-1.7,2.25) for s in (-1,1)],'replaces':['car'],'paint_parameter':'car_slate.baseColorFactor'}
 
@@ -318,7 +318,7 @@ def two_wheeler(kind):
             tube('Rear suspension coil',[(-.49+.018*math.cos(k*TAU/10),s*.12+.018*math.sin(k*TAU/10),r+.04+k*.0032) for k in range(70)],.0035,'rail',6)
         rod('Headlight shell',(.47,0,.93),(.59,0,.93),.09,'metal',48);rod('Headlight lens',(.588,0,.93),(.601,0,.93),.083,'lamp',48)
         box('Tail lens',(-.66,0,.69),(.03,.14,.055),'signal_red',.015)
-        box('Rear plate',(-.68,0,.57),(.015,.18,.12),'paint_white',.006);text('Generic plate','GP 82',(-.69,0,.57),.035,'metal',(math.pi/2,0,-math.pi/2))
+        box('Rear plate',(-.68,0,.57),(.015,.18,.12),'paint_white',.006);text('Generic plate','CB 82',(-.69,0,.57),.035,'metal',(math.pi/2,0,-math.pi/2))
         rod('Side stand',(-.17,-.11,.32),(-.22,-.31,.01),.013,'metal',14)
     return {'id':kind,'category':'vehicles','nominal_dimensions_m':[round(wb+2*r,3),.642 if bike else .86,1.045 if bike else 1.255],'ground_contacts_enu_m':[[-wb/2,0,0],[wb/2,0,0]],'replaces':[],'paint_parameter':'car_slate.baseColorFactor','notes':'Bicycle includes rack and a closed D lock.' if bike else 'Parked on deployed side stand.'}
 
