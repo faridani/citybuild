@@ -64,8 +64,8 @@ def tile_grids(tile, box, cache, depth, need):
             grids = {k: g[k] for k in ('dsm', 'dtm', 'hard', 'veg')}
             receipts = json.loads(str(g['receipts']))
             used = json.loads(str(g['used'])) if 'used' in g.files else None
-            current = 'considered' in g.files and set(COLLECTIONS) <= set(json.loads(str(g['considered'])))
-        if current or len(COLLECTIONS) < 2 or (need & ~lidar_kit.seen(grids['hard'], grids['veg'])).sum() <= .01 * max(1, need.sum()):
+            current = lidar_kit.current(g, COLLECTIONS, need)
+        if current:
             return grids, receipts, used
     reader = cloud(cache)
     pts, receipts = reader.points(box, depth, need)

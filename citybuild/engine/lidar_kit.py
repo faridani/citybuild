@@ -315,6 +315,21 @@ def seen(hard, veg=None, grow=3):
     return ndimage.binary_dilation(m, iterations=grow) if grow and m.any() else m
 
 
+def current(g, collections, need=None):
+    """Whether grids cached in the open npz `g` still stand: read by this version with every collection now configured
+    (its 'considered'), or of a city with one collection, or leaving at most 1% of `need` (default: every cell) without
+    returns. An older version took one collection where its index said so, even when that one had points over half the
+    box, and read no fallbacks."""
+    if 'considered' in g.files and set(collections) <= set(json.loads(str(g['considered']))):
+        return True
+    if len(collections) < 2:
+        return True
+    gap = ~seen(g['hard'], g['veg'])
+    if need is None:
+        return gap.sum() <= .01 * gap.size
+    return (gap & need).sum() <= .01 * max(1, need.sum())
+
+
 def _fill(a):
     from scipy import ndimage
     if np.isnan(a).all():

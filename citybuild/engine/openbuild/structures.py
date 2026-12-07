@@ -67,13 +67,16 @@ def survey_box(box, key, depth, res):
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f'{key}-d{depth}-r{res:g}-v2.npz'
     if path.exists():
-        g = np.load(path)
-        return {k: g[k] for k in ('dsm', 'dtm', 'hard', 'veg')} | {'origin': tuple(g['box'][:2]), 'res': res, 'points': int(g['points']),
-                                                                   'receipts': json.loads(str(g['receipts']))}
+        with np.load(path) as g:
+            # Read again when an older version cached it with gaps the collections now configured may fill.
+            if lidar_kit.current(g, lidar_kit.collections(lidarshape.BASE)):
+                return {k: g[k] for k in ('dsm', 'dtm', 'hard', 'veg')} | {'origin': tuple(g['box'][:2]), 'res': res, 'points': int(g['points']),
+                                                                           'receipts': json.loads(str(g['receipts']))}
     cloud = lidar_kit.Cloud(lidarshape.BASE, LIDAR_CACHE, LAT, LON, EAST, NORTH, DATUM, lidarshape.UA)
     pts, receipts = cloud.points(box, depth)
     grids = lidar_kit.grids(pts, box, res, ('dsm', 'dtm', 'hard', 'veg'))
-    np.savez_compressed(path, **grids, box=np.array(box, float), points=len(pts['x']), receipts=json.dumps(receipts))
+    np.savez_compressed(path, **grids, box=np.array(box, float), points=len(pts['x']), receipts=json.dumps(receipts),
+                        considered=json.dumps(lidar_kit.collections(lidarshape.BASE)))
     return {**grids, 'origin': box[:2], 'res': res, 'points': len(pts['x']), 'receipts': receipts}
 
 

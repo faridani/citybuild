@@ -31,20 +31,23 @@ def available():
 
 
 def survey(key, outline, depth=10, res=.5, margin=15.):
-    """Grids (dsm, dtm, hard) at `res` metres over the outline plus a margin, cached per building and depth."""
+    """Grids (dsm, dtm, hard) at `res` metres over the outline plus a margin, cached per building and depth (read again
+    when an older version cached them with gaps the collections now configured may fill, lidar_kit.current)."""
     folder = LIDAR_CACHE / 'landmarks'
     folder.mkdir(parents=True, exist_ok=True)
     x0, y0, x1, y1 = outline.bounds
     box = (math.floor(x0 - margin), math.floor(y0 - margin), math.ceil(x1 + margin), math.ceil(y1 + margin))
     path = folder / f"{key.replace('/', '-')}-d{depth}-r{res:g}-v2.npz"
     if path.exists():
-        g = np.load(path)
-        return {'dsm': g['dsm'], 'dtm': g['dtm'], 'hard': g['hard'], 'veg': g['veg'], 'origin': tuple(g['box'][:2]), 'res': res,
-                'box': tuple(g['box']), 'points': int(g['points']), 'receipts': json.loads(str(g['receipts']))}
+        with np.load(path) as g:
+            if lidar_kit.current(g, lidar_kit.collections(BASE)):
+                return {'dsm': g['dsm'], 'dtm': g['dtm'], 'hard': g['hard'], 'veg': g['veg'], 'origin': tuple(g['box'][:2]), 'res': res,
+                        'box': tuple(g['box']), 'points': int(g['points']), 'receipts': json.loads(str(g['receipts']))}
     cloud = lidar_kit.Cloud(BASE, LIDAR_CACHE, LAT, LON, EAST, NORTH, DATUM, UA)
     pts, receipts = cloud.points(box, depth)
     grids = lidar_kit.grids(pts, box, res, ('dsm', 'dtm', 'hard', 'veg'))
-    np.savez_compressed(path, **grids, box=np.array(box, float), points=len(pts['x']), receipts=json.dumps(receipts))
+    np.savez_compressed(path, **grids, box=np.array(box, float), points=len(pts['x']), receipts=json.dumps(receipts),
+                        considered=json.dumps(lidar_kit.collections(BASE)))
     return {**grids, 'origin': box[:2], 'res': res, 'box': box, 'points': len(pts['x']), 'receipts': receipts}
 
 

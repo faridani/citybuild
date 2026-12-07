@@ -67,6 +67,24 @@ class Collections(unittest.TestCase):
         self.assertTrue(np.all(got['x'][got['z'] == 2.] > 53))
         self.assertEqual([r.get('gaps', False) for r in receipts], [False, True])
 
+    def test_grids_an_older_version_cached_are_read_again_only_with_gaps_to_fill(self):
+        full = np.full((50, 50), 5.)
+        holey = full.copy()
+        holey[:, 25:] = np.nan  # no returns over the east half
+        land = np.zeros((50, 50), bool)
+        land[:, :20] = True
+        with tempfile.TemporaryDirectory() as d:
+            def current(hard, collections, need=None, **extra):
+                path = Path(d) / f'g{len(os.listdir(d))}.npz'
+                np.savez(path, hard=hard, veg=np.where(np.isfinite(hard), 0., np.nan), **extra)
+                with np.load(path) as g:
+                    return lidar_kit.current(g, collections, need)
+            self.assertTrue(current(full, [A, B]))
+            self.assertFalse(current(holey, [A, B]))
+            self.assertTrue(current(holey, [A]))  # a city with one collection has nothing to fill them with
+            self.assertTrue(current(holey, [A, B], considered=json.dumps([A, B])))
+            self.assertTrue(current(holey, [A, B], land))  # the gap is not land
+
     def test_seen_grows_over_sparse_returns_and_is_empty_without_any(self):
         hard = np.full((20, 20), np.nan)
         veg = np.full((20, 20), np.nan)
