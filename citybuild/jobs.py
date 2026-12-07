@@ -1,8 +1,10 @@
 """Running engine scripts: one Python or Blender process per job, N at a time, each with its own log file."""
 import concurrent.futures
 import os
+import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -66,8 +68,39 @@ def _lower_priority():
             pass
 
 
+# The processes this run started. Stopping the command (SIGTERM from `kill`, or Ctrl+C) ends them with it and starts no
+# other job, so nothing outlives the command that started it. A job killed on its own is just a failed job.
+LIVE = set()
+STOPPING = threading.Event()
+
+
+def stop(signum=None, frame=None):
+    STOPPING.set()
+    procs = list(LIVE)
+    for proc in procs:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    for proc in procs:
+        try:
+            proc.wait(timeout=15)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if signum is not None:
+        raise SystemExit(128 + signum)
+
+
+def stop_on_sigterm():
+    """SIGTERM stops this run's jobs with it (left alone when the launcher set the signal to be ignored)."""
+    if signal.getsignal(signal.SIGTERM) == signal.SIG_DFL:
+        signal.signal(signal.SIGTERM, stop)
+
+
 def run(cmd, env, log, cwd=None, echo=True):
     """Run one command, streaming its output to the log (and to the console when echo is set). Returns the exit code."""
+    if STOPPING.is_set():
+        return 143
     log = Path(log)
     log.parent.mkdir(parents=True, exist_ok=True)
     started = time.time()
@@ -82,11 +115,20 @@ def run(cmd, env, log, cwd=None, echo=True):
         stream.flush()
         proc = subprocess.Popen(cmd, cwd=cwd or env['CITYBUILD_WORKSPACE'], env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', bufsize=1, **extra)
-        for line in proc.stdout:
-            stream.write(line)
-            if echo:
-                print('  ' + line.rstrip(), flush=True)
-        code = proc.wait()
+        LIVE.add(proc)
+        if STOPPING.is_set():
+            proc.terminate()
+        try:
+            for line in proc.stdout:
+                stream.write(line)
+                if echo:
+                    print('  ' + line.rstrip(), flush=True)
+            code = proc.wait()
+        except KeyboardInterrupt:
+            stop()
+            raise
+        finally:
+            LIVE.discard(proc)
         stream.write(f'\n[exit {code} after {time.time() - started:.1f} s]\n')
     return code
 
@@ -113,17 +155,22 @@ def run_many(jobs, env, workers, label, retries=0, on_done=None):
         progress(f'{label}: {sum(1 for c in results.values() if c == 0)} of {total} done')
         with concurrent.futures.ThreadPoolExecutor(max_workers=n) as pool:
             futures = {pool.submit(run, cmd, env, log, None, False): (name, cmd, log) for name, cmd, log in pending}
-            for future in concurrent.futures.as_completed(futures):
-                name, cmd, log = futures[future]
-                code = future.result()
-                results[name] = code
-                if on_done:
-                    on_done(name, code)
-                ok = sum(1 for c in results.values() if c == 0)
-                state = 'ok' if code == 0 else f'FAILED (exit {code}, see {log})'
-                print(f'  [{ok}/{total}] {name}: {state}  ({time.time() - started:.0f} s)', flush=True)
-                failed_now = sum(1 for c in results.values() if c)
-                progress(f'{label}: {ok} of {total} done' + (f', {failed_now} failed' if failed_now else ''))
+            try:
+                for future in concurrent.futures.as_completed(futures):
+                    name, cmd, log = futures[future]
+                    code = future.result()
+                    results[name] = code
+                    if on_done:
+                        on_done(name, code)
+                    ok = sum(1 for c in results.values() if c == 0)
+                    state = 'ok' if code == 0 else f'FAILED (exit {code}, see {log})'
+                    print(f'  [{ok}/{total}] {name}: {state}  ({time.time() - started:.0f} s)', flush=True)
+                    failed_now = sum(1 for c in results.values() if c)
+                    progress(f'{label}: {ok} of {total} done' + (f', {failed_now} failed' if failed_now else ''))
+            except KeyboardInterrupt:
+                # Before the pool waits for its threads: they wait for their jobs.
+                stop()
+                raise
         pending = [j for j in jobs if results.get(j[0])]
         if not pending:
             break
