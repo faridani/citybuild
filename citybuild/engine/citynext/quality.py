@@ -4,8 +4,10 @@ python -B citybuild/engine/citynext/quality.py <reports/quality folder>
 
 Writes reports/quality.json (per tile and overall: buildings compared, median and 90th-percentile top error, buildings
 more than 2 m off, measured roof shapes, tiered buildings, tree crowns, raised structures no footprint covers, footprints
-the survey does not see), reports/quality-map.png (tiles coloured by the 90th-percentile top error) and
-reports/quality.md (the worst tiles and buildings first)."""
+the survey does not see, footprints outside the survey), reports/quality-map.png (tiles coloured by the 90th-percentile
+top error) and reports/quality.md (the worst tiles and buildings first). A building's top is compared with the survey's
+top over the part of its roof clear of foliage (f6_lidar.py roof_top_m); footprints mostly under trees, and footprints
+outside the survey (no returns over most of them), are counted apart and compared with nothing."""
 import json
 import sys
 from pathlib import Path
@@ -20,7 +22,7 @@ def main():
     folder = Path(sys.argv[1])
     rows = []
     worst = []
-    totals = {'buildings_compared': 0, 'over_2m_low': 0, 'over_2m_high': 0, 'trees': 0, 'unmapped_structures': 0, 'unmapped_structure_m2': 0., 'not_seen': 0, 'tiered': 0}
+    totals = {'buildings_compared': 0, 'over_2m_low': 0, 'over_2m_high': 0, 'trees': 0, 'unmapped_structures': 0, 'unmapped_structure_m2': 0., 'not_seen': 0, 'no_survey': 0, 'under_trees': 0, 'tiered': 0}
     shapes = {}
     errors = []
     for p in sorted(folder.glob('*.json')):
@@ -66,10 +68,10 @@ def main():
     lines = ['# Quality against the lidar survey', '', f"Tiles: {overall['tiles']}; buildings compared: {overall['buildings_compared']}; "
              f"median top error {overall['top_error_median_m']} m; 90th percentile {overall['top_error_abs_p90_m']} m; within 1 m: {overall['within_1m_share']}.",
              f"Measured roof shapes: {overall['roof_shapes']}; tiered buildings: {overall['tiered']}; tree crowns: {overall['trees']}.",
-             f"Raised structures no footprint covers: {overall['unmapped_structures']} ({overall['unmapped_structure_m2']:.0f} m2); footprints the survey does not see: {overall['not_seen']}.",
-             '', '## Tiles with the largest errors', '', '| tile | buildings | p90 m | >2 m low | >2 m high | unmapped |', '|---|---|---|---|---|---|']
+             f"Raised structures no footprint covers: {overall['unmapped_structures']} ({overall['unmapped_structure_m2']:.0f} m2); footprints the survey does not see: {overall['not_seen']}; mostly under trees (not compared): {overall['under_trees']}; outside the survey: {overall['no_survey']}.",
+             '', '## Tiles with the largest errors', '', '| tile | buildings | p90 m | >2 m low | >2 m high | unmapped | outside the survey |', '|---|---|---|---|---|---|---|']
     for r in sorted(rows, key=lambda r: -(r.get('top_error_abs_p90_m') or 0))[:25]:
-        lines.append(f"| {r['tile']} | {r['buildings_compared']} | {r.get('top_error_abs_p90_m')} | {r.get('over_2m_low')} | {r.get('over_2m_high')} | {r.get('unmapped_structures')} |")
+        lines.append(f"| {r['tile']} | {r['buildings_compared']} | {r.get('top_error_abs_p90_m')} | {r.get('over_2m_low')} | {r.get('over_2m_high')} | {r.get('unmapped_structures')} | {r.get('no_survey', 0)} |")
     (out / 'quality.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     print('QUALITY', json.dumps(overall), flush=True)
 

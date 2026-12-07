@@ -39,11 +39,15 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    conifers; in Blender also the broadleaf tree, palm and shop signs); the detailed street library (89 assets:
    39 trees of 13 species, 14 vehicles, 4 transit vehicles, 6 signal assemblies, 26 furniture pieces).
 5. **lidar** (`f6_lidar.py --write-roofs`, `lidar_kit.py`): for each tile, the USGS 3DEP Entwine Point Tiles down to
-   octree depth 8 (about 4 points per m2) and four 1 m grids: surface, bare earth, single-return surface and foliage share
-   (first returns with more echoes). Per footprint the single-return roof cells are fitted with seven roof models, each
-   the lowest of a few planes so the generator can cut exact facets: flat, shed, gable (36 axes, seven ridge offsets),
-   gambrel (two pitches a side), hip and pyramid (every wall of the footprint's hull rising at one pitch, optionally cut
-   level at a measured deck) and mansard (a steep band that must hold 15% of the roof cells); a richer model wins only
+   octree depth 8 (13 to 19 points per m2 in San Francisco's 2023 survey, about one in Alameda County's 2021 surveys,
+   whose octrees span more ground) and four 1 m grids: surface, bare earth, single-return surface and foliage share
+   (first returns with more echoes). Grid cells without a return take a neighbour's value, so only cells with returns
+   in or within 3 m of them count as surveyed (`lidar_kit.seen`); a footprint mostly outside them is `unsurveyed` and
+   gets no measurements, and a tile whose land is mostly outside them carries no tree crowns (the generator plants its
+   own). Per footprint the single-return roof cells are fitted with seven roof models, each the lowest of a few planes
+   so the generator can cut exact facets: flat, shed, gable (36 axes, seven ridge offsets), gambrel (two pitches a
+   side), hip and pyramid (every wall of the footprint's hull rising at one pitch, optionally cut level at a measured
+   deck) and mansard (a steep band that must hold 15% of the roof cells); a richer model wins only
    when it is 5 cm and 15% closer. Large flat footprints are split into their measured levels (height histogram peaks
    2.6 m apart, each level's outline polygonised); roofs no model fits keep their smoothed surface (used only with
    `sources.lidar.surface_roofs`). Across the tile: tree crowns (canopy height model outside footprints, foliage or rough,
@@ -51,10 +55,18 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    single-return areas no footprint covers. Writes `city/Data/Lidar/<tile>.json.gz` (schema 2), which the generator reads
    and which is part of each tile's cache key. `--heights` (always for configs with `sources.lidar.heights`, cities
    without a height survey) writes each measured building's height into every tile that holds it and makes the style
-   plan again (`lidar_heights.py`). A config may list several lidar collections; each tile reads the ones whose index
-   nodes at the requested depth cover it. `--ground` then merges the survey's open ground (surface within 0.3 m of
-   the ground) into the elevation grid (`lidar_ground.py`; the service grid is kept as `elevation-cm.service.npy`; ground
-   beyond int16's range moves the grid to int32).
+   plan again (`lidar_heights.py`): the median of the single-return roof cells where they cover 40% of the footprint;
+   under foliage the roof cells seen between the leaves, or the prepared height capped by the canopy; otherwise the
+   95th percentile of the surface clear of foliage less 1 m, at least 2.5 m (small buildings with too few roof cells for
+   a model). The prepared height is kept beside it, so running again starts from it. A config may list several lidar
+   collections; each tile reads the ones whose index nodes at the requested depth cover it, then (index nodes are
+   hundreds of metres wide, so a collection that covers a tile in its index may have points over half of it) the others
+   add points only to the 1 m cells of the tile's land and buildings (lakes and ponds aside) still without a return,
+   and after them the collections marked `{"url": ..., "fallback": true}`, read to the depth whose cells match the first
+   collection's. Two surveys never mix in one place. Grids an older version cached are read again when they leave more
+   than 1% of that land without returns (a city with one collection keeps them). `--ground` then merges the survey's open ground (surface within
+   0.3 m of the ground, where the survey has returns) into the elevation grid (`lidar_ground.py`; the service grid is
+   kept as `elevation-cm.service.npy`; ground beyond int16's range moves the grid to int32).
 6. **aerial** (`aerial.py`, `aerial_kit.py`): one colour per roof from public-domain orthoimagery (USGS NAIP Plus): the
    median of the roof's sunlit, non-foliage pixels, snapped in CIE Lab to one of 12 muted roof swatches. Writes
    `city/Data/Aerial/<tile>.json.gz`; part of the cache key. No image pixel goes into a mesh or texture.
@@ -72,8 +84,9 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
 9. **render** (`a2_render.py`), **survey** (`f6_audit_render.py`), **overview** (`overview.py`): Cycles review images
    of a tile with its neighbours' far meshes (`a2_context.py`), street-level survey views every N metres, and plan-view
    maps. **quality** (`f6_lidar.py` against the generated tile, `quality.py`): every building's generated top against the
-   survey, per tile and overall (`reports/quality.md`, `.json`, `-map.png`), with the measured roof shapes, tree crowns,
-   unmapped structures and footprints the survey does not see.
+   survey's top over the part of its roof clear of foliage (a crown over a roof is not its top; footprints mostly under
+   trees or outside the survey are counted apart, not compared), per tile and overall (`reports/quality.md`, `.json`,
+   `-map.png`), with the measured roof shapes, tree crowns, unmapped structures and footprints the survey does not see.
 10. **openbuild** (`openbuild/candidates.py`, `openbuild.py`, `lidarshape.py`, `wikidata.py`, `preview.py`,
    `validate.py`): candidates are buildings with two or more mapped `building:part` shapes (with `--notable` also single
    outlines OSM marks with a wikidata, historic or tourism tag). Each part's top, roof shape and pitch are measured from

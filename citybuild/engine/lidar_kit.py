@@ -6,6 +6,7 @@ deterministic arithmetic on public-domain survey points; no learned models.
 Grids (any resolution, local ENU metres, z = elevation - datum):
   dsm     highest non-noise return per cell (filled)            dtm   median ground-class return per cell (filled)
   hard    highest single-return point per cell (roofs, paving)  veg   share of first returns that had more echoes
+  (filled: cells without a return take their nearest neighbour's value, so `seen` says where the survey has returns)
 Roof models. Every one is concave, so it is the minimum of a few planes and the generator can cut exact facets:
   flat      one level plane                  shed      one sloping plane
   gable     two planes meeting on a ridge (axis every 5 degrees, ridge offset across the footprint)
@@ -39,7 +40,8 @@ def _merc(lon, lat):
 
 def collections(value):
     """EPT base URLs from a config value: one URL, a list of URLs, or a list of {"url": ...} (a city covered by several
-    survey collections, e.g. one per county). Each ends in '/'."""
+    survey collections, e.g. one per county). Each ends in '/'. {"url": ..., "fallback": true} is an older or wider
+    survey, read only where the others leave the ground without returns (Cloud.points)."""
     if not value:
         return []
     out = []
@@ -49,21 +51,46 @@ def collections(value):
     return out
 
 
+def fallbacks(value):
+    """The collections of a config value marked {"fallback": true}, in config order."""
+    items = value if isinstance(value, list) else [value] if value else []
+    return [u for u, item in zip(collections(value), items) if isinstance(item, dict) and item.get('fallback')]
+
+
 class Cloud:
     """Entwine Point Tiles sources (one or several collections) read into local ENU metres, every node cached. With one
-    collection the nodes live in <cache>/ept (the original layout); with several, in <cache>/ept-<collection name>."""
+    collection (fallbacks aside) its nodes live in <cache>/ept (the original layout); otherwise each collection's live in
+    <cache>/ept-<collection name>."""
 
     def __init__(self, base, cache, lat, lon, east, north, datum, agent):
         self.bases = collections(base)
+        self.fallback = fallbacks(base)
+        self.primary = [b for b in self.bases if b not in self.fallback]
+        if not self.primary:
+            self.primary, self.fallback = self.bases, []
         self.base = self.bases[0] if self.bases else None
         self.cache = cache
         self.lat, self.lon, self.east, self.north, self.datum = lat, lon, east, north, datum
         self.agent = agent
 
     def folder(self, base):
-        if len(self.bases) == 1:
+        if len(self.primary) == 1 and base == self.primary[0]:
             return self.cache / 'ept'
         return self.cache / ('ept-' + base.rstrip('/').rsplit('/', 1)[-1])
+
+    def cell(self, base):
+        """Edge of a collection's voxel at the octree root (bounds / span): it halves with every level."""
+        folder = self.folder(base)
+        folder.mkdir(parents=True, exist_ok=True)
+        ept = json.loads(self.get(base + 'ept.json', folder / 'ept.json'))
+        return (ept['bounds'][3] - ept['bounds'][0]) / ept['span']
+
+    def depth_for(self, base, depth):
+        """The octree depth of a fallback collection whose voxels are nearest in size to the first collection's at
+        `depth` (collections spanning more ground need more levels for the same point spacing)."""
+        if depth is None or base in self.primary:
+            return depth
+        return max(1, depth + int(round(math.log2(self.cell(base) / self.cell(self.primary[0])))))
 
     def _enu(self, mx, my):
         lon = np.degrees(mx / R_EARTH)
@@ -87,11 +114,17 @@ class Cloud:
                 time.sleep(3 * 2 ** k)
         raise RuntimeError('fetch failed ' + url)
 
-    def points(self, box, depth=8):
+    def points(self, box, depth=8, need=None):
         """Points inside box (x0, y0, x1, y1 in local metres) down to octree depth `depth` (None: every level), from
-        every collection whose bounds reach the box. Returns ({x, y, z, cls, ret, nret}, receipts)."""
-        parts, receipts = [], []
-        bases = self.bases
+        every collection whose bounds reach the box. Returns ({x, y, z, cls, ret, nret}, receipts).
+
+        Then, while more than 1% of the box's 1 m cells in `need` (a mask, e.g. the land; default the whole box) have no
+        return, the collections the index left out and after them the fallbacks (in config order, read to depth_for)
+        each add their points in the cells still without one, so two surveys never mix in one place. (A collection's
+        index nodes are hundreds of metres wide: one whose nodes cover a tile may have points over only half of it.)
+        Afterwards `used` lists the collections that gave points."""
+        parts, receipts, self.used = [], [], []
+        bases, rest = self.primary, []
         if len(bases) > 1:
             # A collection's bounds are a rectangle, its points are not. From each collection's index alone (no point
             # data read) take the ground its nodes cover in the box at the requested depth, then read the collection
@@ -111,6 +144,7 @@ class Cloud:
                 if gain > 0 and (not chosen or gain >= .1 * tile.area):
                     chosen.append(base)
                     covered = covered.union(cover[base])
+            rest = [b for b in sorted(bases, key=lambda b: -cover[b].area) if b not in chosen]
             bases = chosen
         for base in bases:
             pts, rec = self._points(base, box, depth)
@@ -119,6 +153,31 @@ class Cloud:
             receipts.extend(rec)
             if pts is not None and len(pts['x']):
                 parts.append(pts)
+                self.used.append(base)
+        if rest or self.fallback:
+            x0, y0, x1, y1 = box
+            shape_ = (int(math.ceil(y1 - y0)), int(math.ceil(x1 - x0)))
+            want = np.ones(shape_, bool) if need is None else need
+            have = np.zeros(shape_, bool)
+            for p in parts:
+                have[_cells(p, box, shape_)] = True
+            have = seen(have)
+            for base in rest + self.fallback:
+                gap = want & ~have
+                if gap.sum() <= .01 * max(1, want.sum()):
+                    break
+                pts, rec = self._points(base, box, self.depth_for(base, depth))
+                receipts.extend({**r, 'collection': base, **({'fallback': True} if base in self.fallback else {'gaps': True})} for r in rec)
+                if pts is None or not len(pts['x']):
+                    continue
+                keep = gap[_cells(pts, box, shape_)]
+                if keep.any():
+                    pts = {k: v[keep] for k, v in pts.items()}
+                    parts.append(pts)
+                    self.used.append(base)
+                    got = np.zeros(shape_, bool)
+                    got[_cells(pts, box, shape_)] = True
+                    have |= seen(got)
         if not parts:
             return {k: np.zeros(0) for k in ('x', 'y', 'z', 'cls', 'ret', 'nret')}, receipts
         return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}, receipts
@@ -238,6 +297,22 @@ class Cloud:
             out['ret'].append(np.asarray(las.return_number)[keep][sel])
             out['nret'].append(np.asarray(las.number_of_returns)[keep][sel])
         return {k: np.concatenate(v) if v else np.zeros(0) for k, v in out.items()}, receipts
+
+
+def _cells(pts, box, shape_, res=1.):
+    """Row and column of each point's cell in a grid over box (laid out as grids() does)."""
+    i = np.clip(((pts['y'] - box[1]) / res).astype(int), 0, shape_[0] - 1)
+    j = np.clip(((pts['x'] - box[0]) / res).astype(int), 0, shape_[1] - 1)
+    return i, j
+
+
+def seen(hard, veg=None, grow=3):
+    """Cells the survey has returns in or near: from a boolean mask, or from the hard and veg grids (a cell with any
+    first return has one of them). Grown by `grow` cells: a sparse survey (one point per square metre or so) leaves
+    many 1 m cells empty between its returns. Elsewhere the filled grids hold a neighbour's value, not a measurement."""
+    from scipy import ndimage
+    m = np.asarray(hard, bool) if veg is None else (np.isfinite(hard) | np.isfinite(veg))
+    return ndimage.binary_dilation(m, iterations=grow) if grow and m.any() else m
 
 
 def _fill(a):

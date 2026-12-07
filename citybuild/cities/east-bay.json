@@ -106,12 +106,15 @@
       "ept": [
         "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_AlamedaCo_3_2021/",
         "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_AlamedaCo_2_2021/",
-        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_AlamedaCo_1_2021/"
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_AlamedaCo_1_2021/",
+        {"url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/", "fallback": true},
+        {"url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_CA_NoCAL_Wildfires_B5b_2018/", "fallback": true},
+        {"url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/ARRA-CA_SanFranCoast_2010/", "fallback": true}
       ],
       "heights": true,
       "surface_roofs": false,
       "add_unmapped": false,
-      "note": "Alameda County's 2021 surveys cover Berkeley, Albany, Emeryville, Oakland, Piedmont and Alameda; El Cerrito (Contra Costa County) only south of 37.913 N: north of it heights come from OpenStreetMap levels or the 2-storey default."
+      "note": "Alameda County's 2021 surveys cover Berkeley, Albany, Emeryville, Oakland, Piedmont and Alameda, and El Cerrito south of 37.913 N. Where they have no returns, fallbacks fill in: San Francisco's 2023 survey on Yerba Buena and Treasure Island, the 2018 Northern California wildfire survey (block 5b) in El Cerrito, Richmond, Kensington and over the ridge into Contra Costa County, and the 2010 San Francisco coast survey at Oakland's airport and the San Leandro shore."
     },
     "aerial": {
       "service": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer",

@@ -12,7 +12,7 @@ dataset identifiers, columns and query parameters.
 | [OpenStreetMap (Overpass API)](https://www.openstreetmap.org/) | ODbL 1.0; attribution: (c) OpenStreetMap contributors | streets and their lanes, widths, surfaces and signals; buildings and building:part (3D massing for OpenBuild); parks, landuse, water, coastline; trees, street furniture, transit routes; the county boundary | * |
 | [USGS 3DEP elevation (3DEPElevation ImageServer)](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) | Public domain (US Government work) | the 2 m terrain grid under every road, building and park | * |
 | [USGS Elevation Point Query Service](https://epqs.nationalmap.gov/v1/json) | Public domain (US Government work) | spot heights that the data validation compares with the grid | * |
-| [USGS 3DEP lidar point clouds (Entwine Point Tiles on AWS): CA_SanFrancisco_1_B23; CA_AlamedaCo_1/2/3_2021](https://s3-us-west-2.amazonaws.com/usgs-lidar-public/) | Public domain (US Government work) | measured roofs (flat, shed, gable, gambrel, hip, pyramid, mansard, or the measured surface), the levels of stepped buildings, tree crowns, unmapped raised structures, the open-ground terrain option and the quality report (citybuild lidar, quality); landmark heights, roof shapes, dome profiles and fit scores, suspension bridge and lattice tower dimensions (citybuild openbuild, structure) | san-francisco, east-bay |
+| [USGS 3DEP lidar point clouds (Entwine Point Tiles on AWS): CA_SanFrancisco_1_B23; CA_AlamedaCo_1/2/3_2021; fallbacks for the East Bay: USGS_LPC_CA_NoCAL_Wildfires_B5b_2018, ARRA-CA_SanFranCoast_2010](https://s3-us-west-2.amazonaws.com/usgs-lidar-public/) | Public domain (US Government work) | measured roofs (flat, shed, gable, gambrel, hip, pyramid, mansard, or the measured surface), the levels of stepped buildings, tree crowns, unmapped raised structures, the open-ground terrain option and the quality report (citybuild lidar, quality); landmark heights, roof shapes, dome profiles and fit scores, suspension bridge and lattice tower dimensions (citybuild openbuild, structure) | san-francisco, east-bay |
 | [DataSF: Building Footprints (ynuv-fyni)](https://data.sfgov.org/d/ynuv-fyni) | PDDL 1.0 | footprints with the city's 2010 lidar median and maximum roof heights and ground elevation | san-francisco |
 | [DataSF: Assessor Historical Secured Property Tax Rolls (wv5m-vpq2), latest closed roll](https://data.sfgov.org/d/wv5m-vpq2) | PDDL 1.0 | year built, storeys and use per parcel (building characteristics only; no owner, sale or value fields are requested), which choose a building's architectural style | san-francisco |
 | [DataSF: Land Use 2023 (fdfd-xptc)](https://data.sfgov.org/d/fdfd-xptc) | PDDL 1.0 | residential, retail and industrial use per parcel: shop fronts and facade style | san-francisco |
@@ -38,8 +38,12 @@ dataset identifiers, columns and query parameters.
   Piedmont and Alameda from OpenStreetMap and Overture footprints with heights measured by the lidar survey
   (`sources.lidar.heights`; `citybuild lidar --heights`), styles from OpenStreetMap building types where no year is known
   (`styles.unknown_year: osm_tags`), and the three Alameda County 2021 lidar collections (each tile reads the collection
-  whose index holds points there). El Cerrito north of 37.913 N has no 3DEP lidar; there heights come from
-  OpenStreetMap levels or the 2-storey default. Its land includes every island the OpenStreetMap coastline draws
+  whose index holds points there). Where they have no returns, fallback collections fill in, each only where the ones
+  before it have none: San Francisco's 2023 survey on Yerba Buena Island, the 2018 Northern California wildfire survey
+  (block 5b) in El Cerrito, Richmond, Kensington and along the ridge, and the 2010 San Francisco coast survey at
+  Oakland's airport and the San Leandro shore. A strip of the Oakland hills along Skyline Boulevard east of Montclair
+  (about 37.81 to 37.84 N, 122.18 to 122.20 W) is in no public 3DEP collection; its footprints are reported as outside
+  the survey and keep OpenStreetMap levels or the 2-storey default. Its land includes every island the OpenStreetMap coastline draws
   inside the seven cities (`domain.coastline_islands`): Alameda, Coast Guard Island, Ballena Isle and a San Leandro
   Bay islet, not only the two islands listed by a point.
 - **Regional mode.** `citybuild region` (config `cities/tahoe-yosemite.json`) reads the 3DEP DEM, LANDFIRE 2024,
