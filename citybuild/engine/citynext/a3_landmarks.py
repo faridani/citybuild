@@ -43,7 +43,7 @@ class Cuts:
         if explicit:
             extra=unary_union([shapely.make_valid(g) for g in explicit]).intersection(pg)
             terrain.append(extra);terrain_pg=terrain_pg.union(extra)
-        receipt={'id':path.parent.name,'cut':path.relative_to(ROOT).as_posix(),'cut_sha256':sha(path),'graph_sha256':sha(graph_path),'manifest_sha256':sha(path.parent/'landmark.json'),'terrain_policy':policies,'terrain_removed_m2':terrain_pg.intersection(core).area,'done':manifest.get('done',False)}
+        receipt={'id':path.parent.name,'cut':rel(path),'cut_sha256':sha(path),'graph_sha256':sha(graph_path),'manifest_sha256':sha(path.parent/'landmark.json'),'terrain_policy':policies,'terrain_removed_m2':terrain_pg.intersection(core).area,'done':manifest.get('done',False)}
         self.packages.append((receipt,pg,read_json(graph_path)));areas.append(pg)
     self.area=unary_union(areas);self.terrain=unary_union(terrain)
     # Ground handed back under walking surfaces is a union of thousands of collision triangles; snapped to 1 cm it

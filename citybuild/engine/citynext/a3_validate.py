@@ -74,7 +74,7 @@ def parallel_check(root,names,workers):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--tile',action='append');p.add_argument('--generated',action='store_true');p.add_argument('--workers',type=int,default=4);p.add_argument('--report-prefix',type=Path);a=p.parse_args();root=NEXT;names=a.tile or sorted(p.parent.name for p in root.glob('e*/manifest.json'))
-    if not 1<=a.workers<=4:p.error('workers must be 1–4')
+    if not 1<=a.workers<=max(1,(os.cpu_count() or 1)*2):p.error('workers must be between 1 and twice the CPU count')
     if a.generated:
         missing=sorted({t['id'] for t in read_json(DATA/'index.json')['tiles']}-set(names))
         if missing:print(dumps({'missing_tiles':missing},True));raise SystemExit(1)

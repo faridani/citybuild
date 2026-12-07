@@ -51,8 +51,8 @@ def main():
     receipts=[]
     for p in sorted(RAW.rglob('*.request.json')):
         r=read_json(p);payload=Path(str(p).removesuffix('.request.json'))
-        if sha(payload)!=r['sha256'] or payload.stat().st_size!=r['bytes']:raise ValueError('Cache payload differs from its receipt: '+str(payload.relative_to(ROOT)))
-        receipts.append({'cache_file':p.relative_to(ROOT).as_posix().removesuffix('.request.json'),'url':r['url'],'fetched_utc':r['fetched_utc'],'sha256':r['sha256'],'bytes':r['bytes']})
+        if sha(payload)!=r['sha256'] or payload.stat().st_size!=r['bytes']:raise ValueError('Cache payload differs from its receipt: '+rel(payload))
+        receipts.append({'cache_file':rel(p).removesuffix('.request.json'),'url':r['url'],'fetched_utc':r['fetched_utc'],'sha256':r['sha256'],'bytes':r['bytes']})
     write_json(DATA/'sources.json',{'schema':'citybuild-city-sources/1','receipts':receipts,'licences':{'OSM':'ODbL 1.0','DataSF':'PDDL 1.0','USGS':'US public domain'},'source_snapshot':os.environ.get('CITY_SNAPSHOT','initial')},True)
     summary={'exception_feature_count':len(exceptions),'cases':dict(collections.Counter(c for f in exceptions for c in f['cases'])),'length_km_by_class':{k:round(v/1000,3) for k,v in lengths.items()},'legacy_road_seam':{'matched_crossings':len(ports),'max_delta_m':max((p['legacy_delta_m'] for p in ports),default=0),'unmatched_crossings':len(unmatched),'note':'Compares source centre lines with the OSM file of the protected area. Does not certify hand edits made to the road meshes of that area.','ports':ports,'unmatched':unmatched},'cached_payloads':len(receipts),'cached_payload_bytes':sum(r['bytes'] for r in receipts)}
     write_json(DATA/'audit.json',summary,True);print(dumps({k:v for k,v in summary.items() if k!='legacy_road_seam'},True));print('OLD ROAD PORTS',len(ports),'unmatched',len(unmatched),'max delta',summary['legacy_road_seam']['max_delta_m'],flush=True)

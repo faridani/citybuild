@@ -13,7 +13,7 @@ def inputs(bounds):
         if g.intersects(core):selected.append((path,g.intersection(core)))
     return selected
 
-def key(bounds):return {'script_sha256':sha(Path(__file__)),'masks':{p.relative_to(ROOT).as_posix():sha(p) for p,g in inputs(bounds)}}
+def key(bounds):return {'script_sha256':sha(Path(__file__)),'masks':{rel(p):sha(p) for p,g in inputs(bounds)}}
 
 def current(m):
     fresh=key(m['bounds_enu_m']);old=m.get('portal_finalization')

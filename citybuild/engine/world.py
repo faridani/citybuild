@@ -28,22 +28,32 @@ def _load_config():
 CONFIG = _load_config()
 WORLD = CONFIG.get('world', {})
 
-# Workspace layout. Everything a run writes stays under the workspace.
-RAW = WS / 'downloads' / 'city'
+# Workspace layout. Everything a run writes stays under the workspace, or under a folder the config's "paths" maps
+# one of these roles to (to work on data laid out elsewhere, e.g. an existing project tree, without copying it):
+#   "paths": {"city": "/data/next", "data": "/data/city", "library": ..., "street-library": ..., "textures": ...,
+#             "landmarks": ..., "downloads/city": ..., "downloads/lidar": ..., "downloads/polyhaven": ..., "survey": ...}
+PATHS = {k: Path(os.path.expanduser(v)) for k, v in CONFIG.get('paths', {}).items()}
+
+
+def _role(name):
+    return PATHS.get(name, WS / name)
+
+
+RAW = _role('downloads/city')
 if os.environ.get('CITY_SNAPSHOT'):
     snapshot = os.environ['CITY_SNAPSHOT']
     if not re.fullmatch(r'[A-Za-z0-9_-]+', snapshot):
         raise ValueError('CITY_SNAPSHOT must be a simple name')
     RAW = RAW / 'Snapshots' / snapshot
-LIDAR_CACHE = WS / 'downloads' / 'lidar'
-POLYHAVEN = WS / 'downloads' / 'polyhaven'
-DATA = WS / 'data'
-NEXT = WS / 'city'           # tile packages plus Kit/, Evidence/, Logs/, Data/Lidar/, .cache/
+LIDAR_CACHE = _role('downloads/lidar')
+POLYHAVEN = _role('downloads/polyhaven')
+DATA = _role('data')
+NEXT = _role('city')         # tile packages plus Kit/, Evidence/, Logs/, Data/Lidar/, .cache/
 ART = NEXT
-LIBRARY = WS / 'library'     # instance library (street furniture, trees, signs) used by tile instances
-STREETLIB = WS / 'street-library'   # detailed vehicles, trees, transit and furniture for renders and surveys
-LANDMARKS = WS / 'landmarks' # landmark packages (OpenBuild output installed here is cut out of generated tiles)
-TEXTURES = WS / 'textures'   # CC0 surface maps for renders
+LIBRARY = _role('library')       # instance library (street furniture, trees, signs) used by tile instances
+STREETLIB = _role('street-library')   # detailed vehicles, trees, transit and furniture for renders and surveys
+LANDMARKS = _role('landmarks')   # landmark packages (OpenBuild output installed here is cut out of generated tiles)
+TEXTURES = _role('textures')     # CC0 surface maps for renders
 REPORTS = WS / 'reports'
 TMP = WS / 'tmp'
 
@@ -67,6 +77,33 @@ LEGACY_OSM = (WS / WORLD['legacy_osm']) if WORLD.get('legacy_osm') else None
 LEGACY_TILES = WS / 'legacy-tiles'
 
 BLENDER = os.environ.get('CITYBUILD_BLENDER') or CONFIG.get('blender') or 'blender'
+
+
+def rel(path):
+    """A path as receipts record it: relative to the workspace, '<role>/...' inside a folder the config maps a role to,
+    otherwise absolute. absolute() reads it back."""
+    path = Path(path).resolve()
+    try:
+        return path.relative_to(WS).as_posix()
+    except ValueError:
+        pass
+    for role, root in sorted(PATHS.items(), key=lambda kv: -len(str(kv[1]))):
+        try:
+            return (role + '/' + path.relative_to(root.resolve()).as_posix()).rstrip('/')
+        except ValueError:
+            continue
+    return path.as_posix()
+
+
+def absolute(recorded):
+    """The path a rel() string names."""
+    recorded = str(recorded)
+    if Path(recorded).is_absolute():
+        return Path(recorded)
+    for role in sorted(PATHS, key=len, reverse=True):
+        if recorded == role or recorded.startswith(role + '/'):
+            return PATHS[role] / recorded[len(role) + 1:]
+    return WS / recorded
 
 
 def protected_box():
@@ -108,10 +145,12 @@ def dumps(obj, pretty=False):
 
 
 def output_path(path):
+    """Writes stay inside the workspace or a folder its config maps a role to (symlinks resolved on both sides)."""
     path = Path(path).resolve()
-    if not (path == WS or WS in path.parents):
-        raise ValueError('citybuild write outside the workspace: ' + str(path))
-    return path
+    for root in [WS] + [p.resolve() for p in PATHS.values()]:
+        if path == root or root in path.parents:
+            return path
+    raise ValueError('citybuild write outside the workspace: ' + str(path))
 
 
 def write_json(path, obj, pretty=False):
@@ -172,7 +211,7 @@ def fetch(url, path, body=None, retries=5):
                                  'sha256': sha(path), 'bytes': len(data),
                                  'fetched_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                                  'etag': headers.get('ETag'), 'last_modified': headers.get('Last-Modified')}, True)
-            print(f'FETCH {path.relative_to(WS)} {len(data):,} bytes', flush=True)
+            print(f'FETCH {rel(path)} {len(data):,} bytes', flush=True)
             return path
         except Exception as exc:
             print(f'RETRY {attempt + 1}/{retries} {path.name}: {exc}', flush=True)

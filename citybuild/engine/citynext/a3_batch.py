@@ -47,7 +47,7 @@ def _run_one(name,root,resume=False,profile=None):
         from a3_budget import limit
         path=root/name/'manifest.json';m=read_json(path);assets={r['asset'] for r in read_json(root/name/'kit-instances.json.gz')};m['cache']=fingerprint(name,assets);m['accepted']=m['stats']['near_with_kit_triangles']<=limit(name) and m['stats']['far_triangles']<=20000;m['budgets']['near_cap_triangles']=limit(name);m['budgets']['exception']=limit(name)>1500000;write_json(path,m,True)
         if m['stats']['near_with_kit_triangles']>2000000 or m['stats']['far_triangles']>20000:code=1
-    return {'tile':name,'returncode':code,'seconds':round(time.time()-start,3),'log':log.relative_to(ROOT).as_posix(),'phases':phases}
+    return {'tile':name,'returncode':code,'seconds':round(time.time()-start,3),'log':rel(log),'phases':phases}
 def run_one(name,root,resume=False,profile=None):
     if resume and complete_current(name,root):return {'tile':name,'cached':True,'returncode':0,'seconds':0}
     from a4_packages import stage,publish

@@ -8,7 +8,7 @@ from shapely.geometry import shape,Polygon,box,mapping,Point
 from shapely.ops import unary_union
 from m2_geometry import Builder,texture_payload,panel,arch,arch_trim
 from prepare import ROOT,read,save,sha
-from common import DATA,STREETLIB
+from common import DATA,STREETLIB,rel
 from mesh import Mesh,PALETTE,tris,polys
 from height import Height
 H=Height()
@@ -19,7 +19,7 @@ def source_tiles(bounds):
  out={};receipts=[]
  for tile in read(DATA/'index.json')['tiles']:
   if not box(*tile['bounds_m']).intersects(box(*bounds)):continue
-  p=DATA/'Tiles'/(tile['id']+'.json.gz');d=read(p);receipts.append({'file':p.relative_to(ROOT).as_posix(),'sha256':sha(p)})
+  p=DATA/'Tiles'/(tile['id']+'.json.gz');d=read(p);receipts.append({'file':rel(p),'sha256':sha(p)})
   for name,fs in d['layers'].items():
    dst=out.setdefault(name,{})
    for f in fs:

@@ -83,7 +83,7 @@ def render(name,args):
     for receipt in read_json(folder/'landmark-cuts.json')['packages']:
         lmfolder=LANDMARKS/receipt['id'];lm=read_json(lmfolder/'landmark.json');path=lmfolder/lm['files']['lod0']['file']
         for obj in import_glb(path):obj.location+=Vector((lm['position_enu_m'][0]-cx,lm['position_enu_m'][1]-cy,lm['position_enu_m'][2]))
-        landmark_assets[receipt['id']]={'file':path.relative_to(ROOT).as_posix(),'sha256':sha(path)}
+        landmark_assets[receipt['id']]={'file':rel(path),'sha256':sha(path)}
     # One datablock per part/scheme; all occurrences are linked instances.
     records=read_json(folder/'kit-instances.json.gz')
     def assemble_kit():
@@ -116,7 +116,7 @@ def render(name,args):
         elif candidates:selected=candidates[0]
         key=selected['id'] if selected else asset;path=catalogue_path.parent/selected['files']['lod0']['file'] if selected else LIBRARY/(asset+'.glb')
         if not path.exists():continue
-        if key not in external:external[key]=templates(path);used[key]=path.relative_to(ROOT).as_posix()
+        if key not in external:external[key]=templates(path);used[key]=rel(path)
         instance(external[key],r,cx,cy)
     print('SCENE',name,len(records),'kit instances',len(bpy.data.objects),'objects',flush=True)
     scene=bpy.context.scene;scene.render.engine='CYCLES';scene.cycles.samples=args.samples;scene.cycles.use_denoising=True;scene.cycles.max_bounces=6;scene.cycles.transparent_max_bounces=8
@@ -198,7 +198,7 @@ def render(name,args):
             yaw=math.radians(slot['yaw_degrees_enu']);co,si=math.cos(yaw),math.sin(yaw);pos=np.array(slot['position_enu_m']);contact=np.array(asset['ground_contacts_enu_m']);rotation=np.array([[co,-si],[si,co]]);xy=contact[:,:2]@rotation.T+pos[:2];z=np.array([ground(x-cx,y-cy,pos[2]) for x,y in xy]);plane=np.linalg.lstsq(np.column_stack([xy-pos[:2],np.ones(len(xy))]),z,rcond=None)[0];error=z-(xy-pos[:2])@plane[:2]-plane[2]
             if max(abs(error))>.008:continue
             forward=Vector((co,si,plane[0]*co+plane[1]*si)).normalized();normal=Vector((-plane[0],-plane[1],1)).normalized();left=normal.cross(forward).normalized();matrix=Matrix(((*forward,0),(*left,0),(*normal,0),(0,0,0,1))).transposed();matrix.translation=Vector((pos[0],pos[1],plane[2]+.002))
-            pending_cars.append((asset['id'],path,{'position_enu_m':pos.tolist(),'yaw_degrees_enu':slot['yaw_degrees_enu'],'scale':[1,1,1],'matrix_enu':[list(row) for row in matrix]}));parked.append({'slot':slot['id'],'asset':asset['id'],'max_plane_residual_m':float(max(abs(error)))});used[asset['id']]=path.relative_to(ROOT).as_posix()
+            pending_cars.append((asset['id'],path,{'position_enu_m':pos.tolist(),'yaw_degrees_enu':slot['yaw_degrees_enu'],'scale':[1,1,1],'matrix_enu':[list(row) for row in matrix]}));parked.append({'slot':slot['id'],'asset':asset['id'],'max_plane_residual_m':float(max(abs(error)))});used[asset['id']]=rel(path)
         for key,path,r in pending_cars:
             if key not in carcache:carcache[key]=templates(path)
             instance(carcache[key],r,cx,cy)
@@ -209,7 +209,7 @@ def render(name,args):
         scene.view_settings.exposure=args.exposure if args.exposure is not None else 1.80 if name=='ep004_np007' and shot!='aerial' else .6
         cam=camera(loc,target,lens);path=out/(shot+'.png');scene.render.filepath=str(path);bpy.ops.render.render(write_still=True);captures.append({'file':path.name,'shot':shot,'street':street,'eye_height_m':eyeheight,'camera_tile_center_relative_enu_m':list(loc),'target':list(target),'lens_mm':lens,'exposure':scene.view_settings.exposure});bpy.data.objects.remove(cam,do_unlink=True)
     renderer_file='renderer-'+renderer_hash+'.py';(out/renderer_file).write_bytes(renderer_source)
-    write_json(out/'cameras.json',{'tile':name,'seconds':round(time.time()-started,3),'shots':captures,'landmark_assets':landmark_assets,'recipe':str(args.recipe.relative_to(ROOT)) if args.recipe else None,'external_assets':used,'external_file_sha256':{key:sha(ROOT/path) for key,path in used.items()},'parked_cars':len(parked),'vehicle_bindings':parked,'context_tiles':len(contexts),'context_manifest_sha256':sha(folder/'Context/manifest.json') if (folder/'Context/manifest.json').exists() else None,'surface_shader_sha256':sha(CODE/'render.py'),'camera_helper_sha256':sha(CODE/'a2_camera.py'),'manifest_sha256':sha(folder/'manifest.json'),'kit_sha256':sha(NEXT/'Kit/catalogue.json'),'renderer_sha256':renderer_hash,'renderer_file':renderer_file},True);print('RENDERED',name,time.time()-started,flush=True)
+    write_json(out/'cameras.json',{'tile':name,'seconds':round(time.time()-started,3),'shots':captures,'landmark_assets':landmark_assets,'recipe':rel(args.recipe) if args.recipe else None,'external_assets':used,'external_file_sha256':{key:sha(absolute(path)) for key,path in used.items()},'parked_cars':len(parked),'vehicle_bindings':parked,'context_tiles':len(contexts),'context_manifest_sha256':sha(folder/'Context/manifest.json') if (folder/'Context/manifest.json').exists() else None,'surface_shader_sha256':sha(CODE/'render.py'),'camera_helper_sha256':sha(CODE/'a2_camera.py'),'manifest_sha256':sha(folder/'manifest.json'),'kit_sha256':sha(NEXT/'Kit/catalogue.json'),'renderer_sha256':renderer_hash,'renderer_file':renderer_file},True);print('RENDERED',name,time.time()-started,flush=True)
 if __name__=='__main__':
     ap=argparse.ArgumentParser();ap.add_argument('--tile');ap.add_argument('--output-root',default=str(NEXT));ap.add_argument('--width',type=int,default=1600);ap.add_argument('--samples',type=int,default=48);ap.add_argument('--shot');ap.add_argument('--recipe',type=Path);ap.add_argument('--exposure',type=float);ap.add_argument('--cpu',action='store_true');args=ap.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
     for name in [args.tile] if args.tile else TRIALS:render(name,args)

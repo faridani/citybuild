@@ -277,7 +277,7 @@ def face_details(body,kind,L,W,belt,z0):
         p=fit(0,z0+.19 if end>0 else z0+.28,end,.021)
         box('Plate backing',p,(.016,.48,.12),'rubber',.009)
         box('Unbranded registration',p+Vector((end*.010,0,0)),(.009,.45,.10),'paint_white',.006)
-        text('Invented plate','GP '+str(240+index*37),p+Vector((end*.016,0,0)),.055,'metal',(math.pi/2,0,end*math.pi/2))
+        text('Invented plate','CB '+str(240+index*37),p+Vector((end*.016,0,0)),.055,'metal',(math.pi/2,0,end*math.pi/2))
         tube('Integrated bumper joint',[fit(y,z0+.28+.04*(2*y/W)**2+.012*(index%4),end,.002) for y in np.linspace(-W*.42,W*.42,45)],.002,'rubber',5)
         if end<0:
             for s in (-1,1):tube('Rear bumper reflector',[fit(s*y,z0+.18,end,.013) for y in np.linspace(W*.30,W*.39,8)],.012,'signal_red',8)
@@ -425,5 +425,5 @@ def truck():
     box('Rear underride bar',(-3.20,0,.42),(.12,2.18,.12),'metal',.025)
     for y in (-.66,.66):box('Ladder chassis',(0,y,.55),(6.3,.12,.18),'metal',.02)
     for end,x in ((-1,-3.265),(1,3.23)):
-        box('Unbranded plate',(x,0,.59),(.012,.46,.11),'paint_white',.006);text('Original plate','GP 518',(x+end*.008,0,.59),.055,'metal',(math.pi/2,0,end*math.pi/2))
+        box('Unbranded plate',(x,0,.59),(.012,.46,.11),'paint_white',.006);text('Original plate','CB 518',(x+end*.008,0,.59),.055,'metal',(math.pi/2,0,end*math.pi/2))
     return {'id':'box_truck','category':'vehicles','nominal_dimensions_m':[L,W,H],'wheelbase_m':wb,'ground_contacts_enu_m':[[x,s*1.025,0] for x in (rear,front) for s in (-1,1)],'replaces':['car'],'paint_parameter':'car_slate.baseColorFactor'}

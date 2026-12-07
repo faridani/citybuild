@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import __version__
 from . import config as C
+from . import jobs as J
 from .jobs import CITYNEXT, OPENBUILD, PALMS, STREETLIB, environment, python, blender, run, run_many
 
 CPUS = os.cpu_count() or 4
@@ -71,6 +72,9 @@ class Context:
         if exe is None and required:
             raise SystemExit('Blender not found: pass --blender PATH, set CITYBUILD_BLENDER, or add "blender" to citybuild.json')
         return exe
+
+    def path(self, name):
+        return C.role(self.ws, self.cfg, name)
 
     def tiles(self):
         a = self.args
@@ -174,9 +178,9 @@ def cmd_streetlib(a):
     """Detailed procedural street assets; each category is a separate Blender process, run side by side."""
     ctx = Context(a)
     exe = ctx.blender()
-    if not (ctx.ws / 'city' / 'palette.json').exists():
+    if not (ctx.path('city') / 'palette.json').exists():
         raise SystemExit('Run `citybuild kit` first (it writes the material palette the library uses).')
-    if 'trees' in (a.category or STREETLIB_CATEGORIES) and not (ctx.ws / 'palms' / 'blend').exists():
+    if 'trees' in (a.category or STREETLIB_CATEGORIES) and not (ctx.path('palms') / 'blend').exists():
         print('Note: no palms built yet (`citybuild palms`); the palm species will fail and be skipped.')
     cats = a.category or STREETLIB_CATEGORIES
     jobs = [(c, blender(exe, STREETLIB / 'build.py', '--category', c, *(['--resume'] if a.resume else [])), ctx.logs / f'streetlib-{c}.log') for c in cats]
@@ -187,7 +191,7 @@ def cmd_streetlib(a):
         if run(blender(exe, STREETLIB / 'build.py', '--category', c, '--resume'), ctx.env(threads=a.threads), ctx.logs / f'streetlib-{c}-retry.log', echo=False):
             print(f'  {c} failed again; see {ctx.logs / f"streetlib-{c}-retry.log"}')
     run(blender(exe, STREETLIB / 'build.py', '--catalogue-only'), ctx.env(), ctx.logs / 'streetlib-catalogue.log', echo=False)
-    print(f'Library: {ctx.ws / "street-library"} (catalogue.json)')
+    print(f'Library: {ctx.path("street-library")} (catalogue.json)')
 
 
 def cmd_library(a):
@@ -204,23 +208,84 @@ def cmd_lidar(a):
     out = ctx.ws / 'reports' / 'lidar'
     jobs = [(t, python(CITYNEXT / 'f6_lidar.py', '--tile', t, '--depth', a.depth, '--write-roofs', '--out', out / f'{t}.json'),
              ctx.logs / 'lidar' / f'{t}.log') for t in tiles
-            if a.force or not (ctx.ws / 'city' / 'Data' / 'Lidar' / f'{t}.json.gz').exists()]
-    res = run_many(jobs, ctx.env(), a.workers, 'lidar roofs')
+            if a.force or not (ctx.path('city') / 'Data' / 'Lidar' / f'{t}.json.gz').exists()]
+    res = run_many(jobs, ctx.env(), a.workers, 'lidar roofs', retries=a.retries)
     if any(res.values()):
         print('Some tiles failed (a tile without buildings in the source data has nothing to measure).')
 
 
+def _manifests(city):
+    import hashlib
+    return {p.parent.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(city).glob('e*_n*/manifest.json')}
+
+
+def _stale(ctx, tiles=None):
+    out = ctx.logs / 'stale.json'
+    args = [x for t in (tiles or []) for x in ('--tile', t)]
+    code = run(python(CITYNEXT / 'stale.py', *args), ctx.env(), ctx.logs / 'stale.log', echo=False)
+    text = (ctx.logs / 'stale.log').read_text(encoding='utf-8', errors='replace').splitlines()
+    rows = [ln for ln in text if ln.startswith('[') and not ln.startswith('[exit')]
+    return json.loads(rows[-1]) if code == 0 and rows else []
+
+
 def cmd_generate(a):
+    """Generate tiles; then, by default, finish again any generated tile the run made stale (a neighbour's seam or a
+    shared budget changed), and write a receipt of what changed (reports/generate-<time>.json, changed-tiles.txt)."""
     ctx = Context(a)
     tiles = ctx.tiles()
     if not tiles:
         raise SystemExit('No tiles selected')
-    if not (ctx.ws / 'city' / 'Kit' / 'catalogue.json').exists():
+    city = ctx.path('city')
+    if not (city / 'Kit' / 'catalogue.json').exists():
         raise SystemExit('No facade kit yet: run `citybuild kit` first')
-    args = [x for t in tiles for x in ('--tile', t)] + ['--workers', min(a.workers, len(tiles))] + (['--resume'] if a.resume else [])
-    print(f'== generate {len(tiles)} tile(s) with {min(a.workers, len(tiles))} worker(s)', flush=True)
-    code = run(python(CITYNEXT / 'a3_batch.py', *args), ctx.env(), ctx.logs / 'generate.log')
-    print(f'generate: exit {code}; per-tile logs in {ctx.ws / "city" / "Logs"}')
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    before = _manifests(city)
+    stale_before = set(_stale(ctx)) if not a.no_settle else set()
+    started = time.strftime('%Y-%m-%d %H:%M:%S')
+    workers = min(a.workers, len(tiles))
+    args = [x for t in tiles for x in ('--tile', t)] + ['--workers', workers] + (['--resume'] if a.resume else [])
+    print(f'== generate {len(tiles)} tile(s) with {workers} worker(s)', flush=True)
+    J.progress(f'generate: {len(tiles)} tile(s), {workers} worker(s)')
+    code = run(python(CITYNEXT / 'a3_batch.py', *args), ctx.env(), ctx.logs / f'generate-{stamp}.log')
+    settled = []
+    if not a.no_settle:
+        # Only tiles this run made stale (a neighbour's seam, a shared budget); tiles that were already stale before it
+        # (older code or inputs) are the user's to regenerate.
+        settled = [t for t in _stale(ctx) if t not in tiles and t not in stale_before]
+        if settled:
+            print(f'== finishing {len(settled)} tile(s) again that this run made stale', flush=True)
+            J.progress(f'generate: finishing {len(settled)} tile(s) again')
+            args = [x for t in settled for x in ('--tile', t)] + ['--workers', min(a.workers, len(settled)), '--resume']
+            run(python(CITYNEXT / 'a3_batch.py', *args), ctx.env(), ctx.logs / f'generate-{stamp}-settle.log')
+    after = _manifests(city)
+    changed = sorted(t for t, h in after.items() if before.get(t) != h)
+    still = _stale(ctx, tiles + settled)
+    receipt = {'command': 'generate', 'tiles': tiles, 'workers': workers, 'resume': bool(a.resume), 'exit': code,
+               'started': started, 'finished': time.strftime('%Y-%m-%d %H:%M:%S'), 'refinished': settled,
+               'changed_packages': changed, 'not_current': still, 'log': f'logs/generate-{stamp}.log'}
+    reports = ctx.ws / 'reports'
+    reports.mkdir(exist_ok=True)
+    (reports / f'generate-{stamp}.json').write_text(json.dumps(receipt, indent=1), encoding='utf-8')
+    (reports / 'changed-tiles.txt').write_text(''.join(t + '\n' for t in changed), encoding='utf-8')
+    print(f'generate: exit {code}; {len(changed)} package(s) changed, {len(still)} not current; receipt reports/generate-{stamp}.json')
+    J.progress(f'generate: finished, {len(tiles) - len(still)} of {len(tiles)} current')
+    if code or still:
+        raise SystemExit(code or 1)
+
+
+def cmd_validate(a):
+    """The generator's own checks of delivered packages: geometry, kit cost, engineering, landmark cuts, cache freshness."""
+    ctx = Context(a)
+    tiles = [t for t in ctx.tiles() if (ctx.path('city') / t / 'manifest.json').exists()]
+    if not tiles:
+        raise SystemExit('No generated tiles selected')
+    args = [x for t in tiles for x in ('--tile', t)] + ['--workers', max(1, min(a.workers, len(tiles)))]
+    code = run(python(CITYNEXT / 'a3_validate.py', *args), ctx.env(), ctx.logs / 'validate.log', echo=False)
+    text = (ctx.logs / 'validate.log').read_text(encoding='utf-8', errors='replace')
+    failures = [ln.strip().strip('",') for ln in text.splitlines() if ': ' in ln and ln.strip().startswith('"') and ln.strip().rstrip(',').endswith('"')]
+    print(f'validate: {len(tiles)} tile(s), exit {code}; log {ctx.logs / "validate.log"}')
+    for f in sorted(set(failures))[:40]:
+        print('  ' + f)
     if code:
         raise SystemExit(code)
 
@@ -229,39 +294,63 @@ def _blender_env(ctx, a):
     return ctx.env(device=a.device, threads=a.threads, samples=a.samples)
 
 
+def _rendered(city, t):
+    cams, manifest = city / t / 'Review' / 'cameras.json', city / t / 'manifest.json'
+    return cams.exists() and cams.stat().st_mtime >= manifest.stat().st_mtime
+
+
 def cmd_render(a):
     ctx = Context(a)
     exe = ctx.blender()
-    tiles = [t for t in ctx.tiles() if (ctx.ws / 'city' / t / 'manifest.json').exists()]
-    extra = (['--cpu'] if (a.device or '').upper() == 'CPU' else []) + (['--recipe', Path(a.recipe).resolve()] if getattr(a, 'recipe', None) else [])
+    city = ctx.path('city')
+    tiles = [t for t in ctx.tiles() if (city / t / 'manifest.json').exists()]
+    recipe = getattr(a, 'recipe', None)
+    if not (a.force or recipe):
+        done = [t for t in tiles if _rendered(city, t)]
+        if done:
+            print(f'Skipping {len(done)} tile(s) already rendered since their last generation (--force renders them again).')
+        tiles = [t for t in tiles if t not in done]
+    extra = (['--cpu'] if (a.device or '').upper() == 'CPU' else []) + (['--recipe', Path(recipe).resolve()] if recipe else [])
     jobs = [(t, blender(exe, CITYNEXT / 'a2_render.py', '--tile', t, '--width', a.width, '--samples', a.samples, *extra),
              ctx.logs / 'render' / f'{t}.log') for t in tiles]
-    run_many(jobs, _blender_env(ctx, a), a.jobs, 'review renders')
-    print(f'Images: {ctx.ws / "city"}/<tile>/Review/')
+    run_many(jobs, _blender_env(ctx, a), a.jobs, 'review renders', retries=a.retries)
+    print(f'Images: {city}/<tile>/Review/')
 
 
 def cmd_survey(a):
     ctx = Context(a)
     exe = ctx.blender()
-    tiles = [t for t in ctx.tiles() if (ctx.ws / 'city' / t / 'manifest.json').exists()]
-    out = ctx.ws / 'survey'
+    city = ctx.path('city')
+    out = ctx.path('survey')
+    tiles = [t for t in ctx.tiles() if (city / t / 'manifest.json').exists()]
+    if not a.force:
+        done = [t for t in tiles if (out / t / 'done.json').exists()]
+        if done:
+            print(f'Skipping {len(done)} tile(s) already surveyed (--force surveys them again).')
+        tiles = [t for t in tiles if t not in done]
+
+    def finished(name, code):
+        if code == 0:
+            (out / name).mkdir(parents=True, exist_ok=True)
+            (out / name / 'done.json').write_text(json.dumps({'tile': name, 'finished': time.strftime('%Y-%m-%d %H:%M:%S')}), encoding='utf-8')
     jobs = [(t, blender(exe, CITYNEXT / 'f6_audit_render.py', '--tile', t, '--out', out / t, '--width', a.width,
-                        '--samples', a.samples, '--spacing', a.spacing, *(['--limit', a.limit] if a.limit else [])),
+                        '--samples', a.samples, '--spacing', a.spacing, *(['--limit', a.limit] if a.limit else []),
+                        *(['--blend', out / t / 'scene.blend'] if a.scene_cache else [])),
              ctx.logs / 'survey' / f'{t}.log') for t in tiles]
-    run_many(jobs, _blender_env(ctx, a), a.jobs, 'street survey')
+    run_many(jobs, _blender_env(ctx, a), a.jobs, 'street survey', retries=a.retries, on_done=finished)
     print(f'Images: {out}/<tile>/')
 
 
 def cmd_openbuild(a):
     ctx = Context(a)
     env = ctx.env(device=a.device, threads=a.threads, samples=a.samples)
-    out = ctx.ws / 'openbuild'
+    out = ctx.path('openbuild')
     if a.list is not None:
         run(python(OPENBUILD / 'openbuild.py', '--list', a.list), env, ctx.logs / 'openbuild-list.log')
         return
     if a.install:
         for pid in a.install:
-            src, dst = out / pid, ctx.ws / 'landmarks' / pid
+            src, dst = out / pid, ctx.path('landmarks') / pid
             if not (src / 'landmark.json').exists():
                 raise SystemExit(f'No OpenBuild package {src}')
             if dst.exists():
@@ -300,21 +389,20 @@ def cmd_openbuild(a):
 def cmd_overview(a):
     ctx = Context(a)
     ctx.step('overview', python(CITYNEXT / 'overview.py'))
-    print(f'Maps: {ctx.ws / "data" / "Review"}')
+    print(f'Maps: {ctx.path("data") / "Review"}')
 
 
 def cmd_run(a):
     """fetch -> prepare -> kit -> library -> lidar -> generate -> render, skipping stages already done."""
     ctx = Context(a)
-    ws = ctx.ws
     started = time.time()
-    if not (ws / 'downloads' / 'city' / 'osm').exists() or a.refetch:
+    if not (ctx.path('downloads/city') / 'osm').exists() or a.refetch:
         cmd_fetch(argparse.Namespace(**{**vars(a), 'only': None, 'sequential': False}))
-    if not (ws / 'data' / 'index.json').exists():
+    if not (ctx.path('data') / 'index.json').exists():
         cmd_prepare(argparse.Namespace(**{**vars(a), 'checks': False}))
-    if not (ws / 'city' / 'Kit' / 'catalogue.json').exists():
+    if not (ctx.path('city') / 'Kit' / 'catalogue.json').exists():
         cmd_kit(a)
-    if not (ws / 'library' / 'manifest.json').exists():
+    if not (ctx.path('library') / 'manifest.json').exists():
         cmd_library(argparse.Namespace(**{**vars(a), 'blender_assets': False}))
     if not a.no_lidar:
         cmd_lidar(argparse.Namespace(**{**vars(a), 'workers': a.lidar_workers, 'depth': 8, 'force': False}))
@@ -326,16 +414,19 @@ def cmd_run(a):
 
 def cmd_status(a):
     ctx = Context(a)
-    ws = ctx.ws
-    def count(pattern):
-        return len(list(ws.glob(pattern)))
-    print(f'Workspace {ws} ({ctx.cfg.get("city")}), bounds {ctx.cfg["world"]["bounds_m"]}')
-    print(f'  downloads: osm {count("downloads/city/osm/*.json") // 2} files, civic datasets {count("downloads/city/civic/*/complete.json")}, elevation blocks {count("downloads/city/elevation/*.tif")}')
-    idx = ws / 'data' / 'index.json'
+    P = ctx.path
+
+    def count(base, pattern):
+        return len(list(Path(base).glob(pattern)))
+    print(f'Workspace {ctx.ws} ({ctx.cfg.get("city")}), bounds {ctx.cfg["world"]["bounds_m"]}')
+    for name, target in ctx.cfg.get('paths', {}).items():
+        print(f'  {name} -> {target}')
+    print(f'  downloads: osm {count(P("downloads/city"), "osm/*.json") // 2} files, civic datasets {count(P("downloads/city"), "civic/*/complete.json")}, elevation blocks {count(P("downloads/city"), "elevation/*.tif")}')
+    idx = P('data') / 'index.json'
     print(f'  data: {len(json.loads(idx.read_text())["tiles"]) if idx.exists() else 0} indexed tiles')
-    print(f'  kit: {"yes" if (ws / "city/Kit/catalogue.json").exists() else "no"}, library: {"yes" if (ws / "library/manifest.json").exists() else "no"}, street library: {"yes" if (ws / "street-library/catalogue.json").exists() else "no"}')
-    print(f'  lidar roofs: {count("city/Data/Lidar/*.json.gz")} tiles; generated tiles: {count("city/e*_n*/manifest.json")}; reviewed: {count("city/e*_n*/Review/cameras.json")}; surveyed: {count("survey/*/cameras.json")}')
-    print(f'  OpenBuild packages: {count("openbuild/*/landmark.json")}; installed landmarks: {count("landmarks/*/landmark.json")}')
+    print(f'  kit: {"yes" if (P("city") / "Kit/catalogue.json").exists() else "no"}, library: {"yes" if (P("library") / "manifest.json").exists() else "no"}, street library: {"yes" if (P("street-library") / "catalogue.json").exists() else "no"}')
+    print(f'  lidar roofs: {count(P("city"), "Data/Lidar/*.json.gz")} tiles; generated tiles: {count(P("city"), "e*_n*/manifest.json")}; reviewed: {count(P("city"), "e*_n*/Review/cameras.json")}; surveyed: {count(P("survey"), "*/done.json")}')
+    print(f'  OpenBuild packages: {count(P("openbuild"), "*/landmark.json")}; installed landmarks: {count(P("landmarks"), "*/landmark.json")}')
     print(f'  Blender: {C.find_blender(None, ctx.cfg) or "not found"}')
 
 
@@ -345,6 +436,8 @@ def parser():
     p = argparse.ArgumentParser(prog='citybuild', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('-w', '--workspace', help='workspace folder (default: $CITYBUILD_WORKSPACE or the current folder)')
     p.add_argument('--blender', help='Blender executable (default: $CITYBUILD_BLENDER, citybuild.json, or blender on PATH)')
+    p.add_argument('--progress', metavar='FILE', help='keep one human-readable progress line in FILE (for a status display)')
+    p.add_argument('--nice', type=int, default=None, help='lower the priority of every job by N (POSIX nice; on Windows any N > 0 means below normal)')
     p.add_argument('--version', action='version', version='citybuild ' + __version__)
     sub = p.add_subparsers(dest='cmd', required=True, metavar='command')
 
@@ -393,6 +486,7 @@ def parser():
     add_tiles(s)
     s.add_argument('--workers', type=int, default=min(12, CPUS), help='tiles at once (network bound; default %(default)s)')
     s.add_argument('--depth', type=int, default=8, help='EPT octree depth (8 is about 4 points per m2)')
+    s.add_argument('--retries', type=int, default=1, help='run failed tiles again this many times (default %(default)s)')
     s.add_argument('--force', action='store_true')
     s.set_defaults(func=cmd_lidar)
 
@@ -400,17 +494,28 @@ def parser():
     add_tiles(s)
     s.add_argument('--workers', type=int, default=CPUS, help='tiles at once, one process each (default: all %(default)s cores)')
     s.add_argument('--resume', action='store_true', help='skip tiles whose inputs and code are unchanged')
+    s.add_argument('--no-settle', action='store_true', help='do not finish again the tiles this run made stale')
     s.set_defaults(func=cmd_generate)
+
+    s = sub.add_parser('validate', help="the generator's checks of generated tiles (geometry, kit cost, engineering, freshness)")
+    add_tiles(s)
+    s.add_argument('--workers', type=int, default=min(4, CPUS))
+    s.set_defaults(func=cmd_validate)
 
     s = sub.add_parser('render', help='review renders of generated tiles (Blender Cycles: aerial and street views)')
     add_tiles(s); add_render(s, 1, 0, 48, 1600)
     s.add_argument('--recipe', help='JSON {"shots": [{id, position_enu_m, target_enu_m, lens_mm, description, eye_height_m?}]} instead of the automatic views')
+    s.add_argument('--force', action='store_true', help='render tiles again even when their review images are current')
+    s.add_argument('--retries', type=int, default=0)
     s.set_defaults(func=cmd_render)
 
     s = sub.add_parser('survey', help='street survey: Cycles views every N metres along every street of a tile')
     add_tiles(s); add_render(s, max(1, CPUS // 4), 4, 6, 800)
     s.add_argument('--spacing', type=float, default=60, help='metres between cameras (default %(default)s)')
     s.add_argument('--limit', type=int, default=0, help='at most this many views per tile')
+    s.add_argument('--force', action='store_true', help='survey tiles again even when done')
+    s.add_argument('--scene-cache', action='store_true', help='save each tile\'s scene (scene.blend) so more views can be rendered later without rebuilding it')
+    s.add_argument('--retries', type=int, default=0)
     s.set_defaults(func=cmd_survey)
 
     s = sub.add_parser('openbuild', help='OpenBuild: buildings and monuments from OSM 3D building parts')
@@ -433,6 +538,7 @@ def parser():
     s.add_argument('--workers', type=int, default=CPUS, help='generation workers (default %(default)s)')
     s.add_argument('--lidar-workers', type=int, default=min(12, CPUS))
     s.add_argument('--no-lidar', action='store_true'); s.add_argument('--no-render', action='store_true')
+    s.add_argument('--retries', type=int, default=1); s.add_argument('--force', action='store_true'); s.add_argument('--no-settle', action='store_true')
     s.add_argument('--refetch', action='store_true')
     s.set_defaults(func=cmd_run)
 
@@ -442,6 +548,10 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
+    if args.progress:
+        J.PROGRESS = str(Path(args.progress).expanduser().resolve())
+    if args.nice is not None:
+        J.NICE = args.nice
     try:
         args.func(args)
     except KeyboardInterrupt:
