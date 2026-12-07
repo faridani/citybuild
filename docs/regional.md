@@ -3,9 +3,34 @@
 citybuild's tile pipeline builds cities on 500 m tiles: every road, kerb, building and street tree in detail. Open
 country is too large for that (Lake Tahoe to Yosemite is about 75,000 km², 300,000 tiles of 500 m) and needs different
 things: terrain to the horizon, lakes and rivers, forests by the million, roads and trails, towns at full detail and
-named landforms (Half Dome, El Capitan) at survey resolution. This is the plan for that mode. Nothing here is built
-yet except what the city pipeline already does (lidar, terrain, OpenStreetMap, Overture, aerial colours), which towns
-reuse unchanged.
+named landforms (Half Dome, El Capitan) at survey resolution. This is the plan for that mode and what is built of it.
+
+## Built so far
+
+`citybuild region` (config `cities/tahoe-yosemite.json`) builds 4 km chunks:
+
+```bash
+citybuild init yosemite --city tahoe-yosemite --around 37.7383,-119.5856,6000
+citybuild -w yosemite region --chunks rep060_nm002,rep061_nm001     # or --around LAT,LON,RADIUS, or every chunk of the bounds
+citybuild -w yosemite region-render --chunks rep060_nm002,rep061_nm001
+```
+
+Each chunk (`region/<chunk>/`) holds:
+- terrain at three levels of detail from the 3DEP DEM (513 x 513 samples, 7.8 m) as an adaptive triangulation keeping
+  every point more than 1.5 / 5 / 15 m off the next coarser grid, with shared edge points and a 4 m skirt so chunks
+  meet, smooth normals, and ground cover materials from LANDFIRE 2024 existing vegetation cover;
+- water from NHDPlus HR (lakes flat at their surface, river areas and streams on the terrain, glaciers as snow);
+- roads, tracks and trails from OpenStreetMap as draped ribbons;
+- tree instances from LANDFIRE tree cover and height (or from the lidar canopy with `--trees lidar`);
+- GNIS names with elevations;
+- a manifest with every input's receipt and the frame's east-west stretch at the chunk.
+
+The Yosemite Valley test (8 chunks, El Capitan to Half Dome): 79,000 to 123,000 terrain triangles a chunk at LOD0,
+8,000 to 12,000 at LOD2, about 60,000 trees and 3 to 5 MB a chunk; the build takes about 2 seconds a chunk once its
+downloads are cached, the downloads a few minutes (USGS services retry often).
+
+Not built yet: OpenStreetMap extracts (chunks still query Overpass), towns at full detail (city configs for each), the
+landform packages, NLCD (LANDFIRE covers ground cover for now), and park and forest boundaries.
 
 ## Frame
 

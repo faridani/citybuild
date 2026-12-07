@@ -18,7 +18,7 @@ from pathlib import Path
 from . import __version__
 from . import config as C
 from . import jobs as J
-from .jobs import CITYNEXT, OPENBUILD, PALMS, STREETLIB, environment, python, blender, run, run_many
+from .jobs import CITYNEXT, OPENBUILD, PALMS, STREETLIB, REGIONAL, environment, python, blender, run, run_many
 
 CPUS = os.cpu_count() or 4
 
@@ -243,6 +243,47 @@ def cmd_quality(a):
     run_many(jobs, ctx.env(), a.workers, 'quality', retries=a.retries)
     ctx.step('quality-report', python(CITYNEXT / 'quality.py', out))
     print(f"Report: {ctx.ws / 'reports' / 'quality.md'} (and quality.json, quality-map.png)")
+
+
+def _chunks(ctx, a):
+    import math
+    reg = ctx.cfg.get('region')
+    if not reg:
+        raise SystemExit('This workspace has no region block (see cities/tahoe-yosemite.json).')
+    size = int(reg.get('chunk_m', 4000))
+    if a.chunks:
+        return a.chunks.split(',')
+    x0, y0, x1, y1 = ctx.cfg['world']['bounds_m']
+    names = []
+    for j in range(math.floor(y0 / size), math.ceil(y1 / size)):
+        for i in range(math.floor(x0 / size), math.ceil(x1 / size)):
+            if a.around:
+                lat, lon, r = (list(map(float, a.around.split(','))) + [6000.])[:3]
+                px, py = C.to_metres(ctx.cfg, lat, lon)
+                cx, cy = (i + .5) * size, (j + .5) * size
+                if max(abs(cx - px), abs(cy - py)) > r + size / 2:
+                    continue
+            names.append('r' + C.tile_id(i, j))
+    return names
+
+
+def cmd_region(a):
+    ctx = Context(a)
+    names = _chunks(ctx, a)
+    jobs = [(n, python(REGIONAL / 'chunk.py', '--chunk', n, '--trees', a.trees), ctx.logs / 'region' / f'{n}.log') for n in names
+            if a.force or not (ctx.path('region') / n / 'manifest.json').exists()]
+    run_many(jobs, ctx.env(), a.workers, 'region chunks', retries=a.retries)
+    print(f"Chunks: {ctx.path('region')}/<chunk>/ (terrain-lod0..2, water, roads, trees, names, manifest)")
+
+
+def cmd_region_render(a):
+    ctx = Context(a)
+    names = _chunks(ctx, a)
+    exe = ctx.blender()
+    out = ctx.ws / 'renders' / 'region'
+    env = ctx.env(device=a.device, threads=a.threads, samples=a.samples)
+    ctx.step('region-render', blender(exe, REGIONAL / 'render.py', ctx.path('region'), ','.join(names), out, a.width, ctx.path('street-library')), env)
+    print(f'Images: {out}')
 
 
 def cmd_structure(a):
@@ -581,6 +622,19 @@ def parser():
     s.add_argument('--legs', type=int, default=3); s.add_argument('--wikidata', help='Wikidata item (default: through OSM, or a name search for bridges)')
     s.add_argument('--render', action='store_true'); s.add_argument('--device', default='CPU'); s.add_argument('--threads', type=int, default=0); s.add_argument('--samples', type=int, default=24)
     s.set_defaults(func=cmd_structure)
+
+    s = sub.add_parser('region', help='regional chunks of open country: terrain, ground cover, water, roads and trails, trees, names')
+    s.add_argument('--chunks', help='chunk names, comma separated (r + the 4 km cell, e.g. rep061_nm001)')
+    s.add_argument('--around', help='LAT,LON[,RADIUS_M]: chunks within the radius (default 6000)')
+    s.add_argument('--trees', choices=['landfire', 'lidar'], default='landfire')
+    s.add_argument('--workers', type=int, default=4); s.add_argument('--retries', type=int, default=1); s.add_argument('--force', action='store_true')
+    s.set_defaults(func=cmd_region)
+
+    s = sub.add_parser('region-render', help='review renders of regional chunks (Blender Cycles)')
+    s.add_argument('--chunks'); s.add_argument('--around')
+    s.add_argument('--device', default='auto'); s.add_argument('--threads', type=int, default=0); s.add_argument('--samples', type=int, default=32)
+    s.add_argument('--width', type=int, default=1600)
+    s.set_defaults(func=cmd_region_render)
 
     s = sub.add_parser('import-cityjson', help='import an open CityJSON (LOD1-2) model as a landmark package')
     s.add_argument('file'); s.add_argument('--id', required=True); s.add_argument('--name'); s.add_argument('--objects'); s.add_argument('--crs')

@@ -1,0 +1,276 @@
+{
+  "schema": "citybuild-config/1",
+  "city": "Lake Tahoe to Yosemite (regional)",
+  "description": "Open country from Lake Tahoe to Yosemite as 4 km regional chunks in San Francisco's frame (terrain from the USGS 3DEP DEM, ground cover and trees from LANDFIRE or lidar, water from NHDPlus HR, roads and trails from OpenStreetMap, names from GNIS); towns and landforms listed for full-detail configs.",
+  "world": {
+    "origin_lat": 37.7596,
+    "origin_lon": -122.4269,
+    "east_m_per_degree": 88020.0,
+    "north_m_per_degree": 111000.0,
+    "vertical_datum_m": 20.0,
+    "tile_m": 500,
+    "bounds_m": [
+      140000,
+      -36000,
+      296000,
+      180000
+    ],
+    "protected_square_m": 0,
+    "note": "San Francisco's flat frame: east-west distances read long by cos(37.7596)/cos(latitude)-1, +1.9% at Lake Tahoe; every chunk's manifest records its value."
+  },
+  "region": {
+    "chunk_m": 4000,
+    "dem_cells": 512,
+    "lod_errors_m": [
+      1.5,
+      5.0,
+      15.0
+    ],
+    "edge_steps": [
+      2,
+      8,
+      32
+    ],
+    "trees": "landfire",
+    "lidar": {
+      "ept": [
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_1_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_2_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_3_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_4_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_5_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_6_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_8_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_11_B22/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_12_B22/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_13_B22/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_UpperSouthAmerican_Eldorado_2019/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_PlacerCo_2012/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_CalaverasTuolumne_2011/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/NV_WestCentralEarthMRI_3_2020/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/NV_WestCentralEarthMRI_6_2020/"
+      ],
+      "depth": 7
+    },
+    "towns": [
+      {
+        "name": "Truckee",
+        "lat": 39.328,
+        "lon": -120.1833,
+        "radius_m": 2500
+      },
+      {
+        "name": "Tahoe City",
+        "lat": 39.1677,
+        "lon": -120.1452,
+        "radius_m": 1500
+      },
+      {
+        "name": "Kings Beach",
+        "lat": 39.2377,
+        "lon": -120.0266,
+        "radius_m": 1500
+      },
+      {
+        "name": "Incline Village",
+        "lat": 39.2513,
+        "lon": -119.9726,
+        "radius_m": 2000
+      },
+      {
+        "name": "South Lake Tahoe",
+        "lat": 38.9399,
+        "lon": -119.9772,
+        "radius_m": 3500
+      },
+      {
+        "name": "Stateline",
+        "lat": 38.9619,
+        "lon": -119.9407,
+        "radius_m": 1200
+      },
+      {
+        "name": "Placerville",
+        "lat": 38.7296,
+        "lon": -120.7985,
+        "radius_m": 2000
+      },
+      {
+        "name": "Sonora",
+        "lat": 37.9841,
+        "lon": -120.3822,
+        "radius_m": 2000
+      },
+      {
+        "name": "Jamestown",
+        "lat": 37.9533,
+        "lon": -120.4227,
+        "radius_m": 1200
+      },
+      {
+        "name": "Groveland",
+        "lat": 37.8388,
+        "lon": -120.2285,
+        "radius_m": 1200
+      },
+      {
+        "name": "Mariposa",
+        "lat": 37.4849,
+        "lon": -119.9663,
+        "radius_m": 1500
+      },
+      {
+        "name": "El Portal",
+        "lat": 37.6749,
+        "lon": -119.7832,
+        "radius_m": 1000
+      },
+      {
+        "name": "Yosemite Valley",
+        "lat": 37.7456,
+        "lon": -119.5936,
+        "radius_m": 3500
+      },
+      {
+        "name": "Wawona",
+        "lat": 37.5402,
+        "lon": -119.6555,
+        "radius_m": 1200
+      },
+      {
+        "name": "Lee Vining",
+        "lat": 37.9577,
+        "lon": -119.1218,
+        "radius_m": 1000
+      }
+    ],
+    "landforms": [
+      {
+        "name": "Half Dome",
+        "lat": 37.7459,
+        "lon": -119.5332,
+        "radius_m": 900
+      },
+      {
+        "name": "El Capitan",
+        "lat": 37.734,
+        "lon": -119.6377,
+        "radius_m": 1100
+      },
+      {
+        "name": "Sentinel Dome",
+        "lat": 37.7231,
+        "lon": -119.584,
+        "radius_m": 500
+      },
+      {
+        "name": "Glacier Point",
+        "lat": 37.7307,
+        "lon": -119.5735,
+        "radius_m": 600
+      },
+      {
+        "name": "Cathedral Rocks",
+        "lat": 37.7225,
+        "lon": -119.634,
+        "radius_m": 700
+      },
+      {
+        "name": "Yosemite Falls",
+        "lat": 37.7566,
+        "lon": -119.5966,
+        "radius_m": 800
+      },
+      {
+        "name": "Mount Tallac",
+        "lat": 38.906,
+        "lon": -120.099,
+        "radius_m": 1200
+      },
+      {
+        "name": "Emerald Bay",
+        "lat": 38.954,
+        "lon": -120.1,
+        "radius_m": 1500
+      }
+    ],
+    "views": [
+      {
+        "name": "tunnel-view",
+        "from": [
+          37.7155,
+          -119.677,
+          1340
+        ],
+        "to": [
+          37.7459,
+          -119.5332,
+          1900
+        ],
+        "lens": 32
+      },
+      {
+        "name": "glacier-point",
+        "from": [
+          37.7307,
+          -119.5735,
+          2205
+        ],
+        "to": [
+          37.7459,
+          -119.5332,
+          2300
+        ],
+        "lens": 35
+      },
+      {
+        "name": "valley-floor",
+        "from": [
+          37.7395,
+          -119.612,
+          1250
+        ],
+        "to": [
+          37.734,
+          -119.6377,
+          1700
+        ],
+        "lens": 30
+      }
+    ]
+  },
+  "sources": {
+    "elevation": {
+      "service": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
+    },
+    "landfire": {
+      "service": "https://lfps.usgs.gov/arcgis/rest/services/Landfire_LF2024"
+    },
+    "nhd": {
+      "service": "https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer",
+      "layers": {
+        "waterbody": 9,
+        "area": 8,
+        "flowline": 3
+      }
+    },
+    "gnis": {
+      "files": [
+        "https://prd-tnm.s3.amazonaws.com/StagedProducts/GeographicNames/DomesticNames/DomesticNames_CA_Text.zip",
+        "https://prd-tnm.s3.amazonaws.com/StagedProducts/GeographicNames/DomesticNames/DomesticNames_NV_Text.zip"
+      ]
+    },
+    "osm": {
+      "overpass": "https://overpass-api.de/api/interpreter"
+    },
+    "aerial": {
+      "service": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer",
+      "res_m": 1.0,
+      "licence": "Public domain"
+    }
+  },
+  "domain": {
+    "land_lat": 37.7456,
+    "land_lon": -119.5936
+  }
+}
