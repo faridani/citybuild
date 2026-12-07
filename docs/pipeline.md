@@ -77,8 +77,11 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    elevations, lanes, paint, crossings, stairs, retaining walls and kerbs; terrain graded around them; buildings from
    footprints with foundations, entries, garages and kit facades, measured roofs (walls stop at the lowest roof edge and
    rise with the roof at gable ends, shed high sides and hull notches) or measured levels as tiers, roofs in their aerial
-   colour; parks and lawns; mapped trees at their measured height, measured crowns nobody mapped (in place of procedural
-   park planting), furniture and parking slots seated on the delivered surfaces; cuts for installed landmarks; hidden-face culling, budget-aware secondary detail and
+   colour (a building stands on the terrain at its front; in cities whose heights the lidar measured, a lot more than
+   1 m above that stands on its measured ground with steps down to the street, and one more than 1 m below keeps the
+   front's level and stops its walls at the measured top); parks and lawns; mapped trees at their measured height,
+   measured crowns nobody mapped (in place of procedural park planting), furniture and parking slots seated on the
+   delivered surfaces; cuts for installed landmarks; hidden-face culling, budget-aware secondary detail and
    seam finishing between neighbouring tiles. Each tile is built in a staging folder and published only when complete
    and checksummed.
 9. **render** (`a2_render.py`), **survey** (`f6_audit_render.py`), **overview** (`overview.py`): Cycles review images

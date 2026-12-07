@@ -138,6 +138,9 @@ class Gable:
 # Measured roof surfaces (lidar 'complex' roofs as a smoothed 1 m heightfield) read as lumpy at street level, so they are
 # opt-in: sources.lidar.surface_roofs = true. Otherwise such roofs stay flat at the measured median, or tiered.
 SURFACE_ROOFS=bool(CONFIG.get('sources',{}).get('lidar',{}).get('surface_roofs',False))
+# Heights the lidar survey measured (sources.lidar.heights) stand on the ground under each footprint, which on a hillside
+# lot lies well above or below the terrain at the building's front, where the generator otherwise sets it down.
+MEASURED_GROUND=bool(CONFIG.get('sources',{}).get('lidar',{}).get('heights'))
 
 def halfplane(n,c0,center,big=2000.):
     """{p : n.p <= c0} as a large polygon around center (kept local for precision)."""
@@ -266,6 +269,10 @@ class Assemblies:
     _,fa,fb,road=basis;d=(fb-fa)/np.linalg.norm(fb-fa);out=np.array([d[1],-d[0]]);mid=(fa+fb)/2;yaw=math.atan2(d[1],d[0]);frontz=float(roads.sidewalk_z(*mid));base=frontz+.09;roof=base+h
     # Lidar ridge roof: walls stop at the measured eave and a real two-plane roof rises to the measured ridge.
     L=self.lidar.get(ident);gable=None;lidar_flat=False;measured=None;levels=None
+    # A lot more than 1 m above the terrain at its front (MEASURED_GROUND): the building stands on its measured ground
+    # and steps lead down to the street.
+    ground=L.get('lidar_ground_m') if MEASURED_GROUND and L else None
+    if ground is not None and ground+.09-base>1.:base=ground+.09;roof=base+h
     # Roof colour: the aerial swatch of this roof when there is one (aerial.py), else the generator's defaults.
     colour=f'roof_aerial_{self.aerial[ident]}' if ident in self.aerial else None;flat_mat=colour or 'roof'
     if L and L.get('shape')=='gable' and 'tower' not in kind and not kind.startswith('sunset'):
@@ -284,6 +291,10 @@ class Assemblies:
         # the 2010 survey median, standing on the front pavement) is more than 1 m off and the result is plausible.
         flat_h=L['roof_m']-base
         if abs(flat_h-h)>1. and 2.8<=flat_h<=h*1.8+3:h=flat_h;roof=base+h;lidar_flat=True
+    if ground is not None and base-ground-.09>1. and not gable and levels is None and not lidar_flat:
+        # A lot more than 1 m below its front: the building keeps the front's level (door, garage, the foundation
+        # below them) and its walls stop at the measured top.
+        h=max(2.8,ground+float(p['height_m'])-base);roof=base+h
     rect=np.asarray(g.minimum_rotated_rectangle.exterior.coords);footprint_width=min(np.linalg.norm(rect[1]-rect[0]),np.linalg.norm(rect[2]-rect[1]));source_already_has_bay=np.linalg.norm(fb-fa)<footprint_width*.62
     floors=max(1,round(h/(4.2 if 'tower' in kind else 3.15)));floors=min(floors,math.floor(h/2.5));floors=max(1,floors);fh=h/floors
     sunset=kind.startswith('sunset');historic=kind in STYLES[:4];use=str(p.get('use','')).lower();mixed=any(w in use for w in ['mixres','mixed']);retail='retail' in use or (mixed and road['class'] in ['primary','secondary','tertiary']) or (mixed and self.poi_tree is not None and len(self.poi_tree.query(g.buffer(3),predicate='intersects'))>0) or 'shop' in p.get('tags',{}) or p.get('tags',{}).get('building')=='retail'
