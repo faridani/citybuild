@@ -32,6 +32,50 @@ class Regional(unittest.TestCase):
             self.assertGreater(bump, 0)              # the 50 m block is kept
             self.assertLess(total, 513 * 513 // 20)  # flat ground is not
 
+    @unittest.skipUnless(__import__('importlib').util.find_spec('osmium'), 'pyosmium (pip install osmium) not installed')
+    def test_osm_extract_writes_each_chunk_its_ways(self):
+        """A local extract (here a small .osm file through file://) gives each chunk the highway ways whose box meets it
+        widened by 50 m, in Overpass's shape, once each, and chunk.osm reads them without the network."""
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            (ws / 'tiny.osm').write_text(
+                '<?xml version="1.0" encoding="UTF-8"?><osm version="0.6" generator="test">'
+                '<node id="1" lat="37.7400" lon="-119.6000" version="1"/><node id="2" lat="37.7450" lon="-119.5950" version="1"/>'
+                '<node id="3" lat="39.0000" lon="-120.0000" version="1"/><node id="4" lat="39.0100" lon="-120.0100" version="1"/>'
+                '<node id="5" lat="37.7410" lon="-119.6010" version="1"/><node id="6" lat="37.7420" lon="-119.6020" version="1"/>'
+                '<way id="10" version="1"><nd ref="1"/><nd ref="2"/><tag k="highway" v="path"/><tag k="surface" v="dirt"/></way>'
+                '<way id="11" version="1"><nd ref="3"/><nd ref="4"/><tag k="highway" v="track"/></way>'
+                '<way id="12" version="1"><nd ref="5"/><nd ref="6"/><tag k="building" v="yes"/></way></osm>', encoding='utf-8')
+            cfg = json.loads((ENGINE.parent / 'cities' / 'tahoe-yosemite.json').read_text())
+            url = (ws / 'tiny.osm').as_uri()
+            cfg['sources']['osm']['extracts'] = [url, url]           # the same way twice is kept once
+            (ws / 'citybuild.json').write_text(json.dumps(cfg))
+            env = {**os.environ, 'CITYBUILD_WORKSPACE': str(ws)}
+            subprocess.run([sys.executable, '-B', str(ENGINE / 'regional' / 'osm_extract.py'), '--chunks', 'rep062_nm001,rep063_nm001'],
+                           cwd=str(ENGINE / 'regional'), env=env, check=True, capture_output=True, text=True)
+            out = ws / 'downloads' / 'region' / 'osm-local'
+            here = json.loads((out / 'rep062_nm001.json').read_text())['elements']
+            self.assertEqual([(w['id'], w['tags']['highway']) for w in here], [(10, 'path')])
+            self.assertEqual(here[0]['geometry'][0], {'lat': 37.74, 'lon': -119.6})
+            self.assertEqual(json.loads((out / 'rep063_nm001.json').read_text())['elements'], [])
+            receipt = json.loads((out / 'rep062_nm001.json.request.json').read_text())
+            self.assertEqual((receipt['ways'], receipt['extracts'][0]['url'], receipt['box_m']), (1, url, [248000, -4000, 252000, 0]))
+            code = 'import sys;sys.path.insert(0,".");import chunk;print([w["id"] for w in chunk.osm("rep062_nm001",chunk.chunk_box("rep062_nm001"))])'
+            self.assertEqual(self.run_code(code, ws).strip(), '[10]')
+
+    def test_overpass_requests_wait_for_a_machine_wide_slot(self):
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            (ws / 'citybuild.json').write_text(json.dumps(json.loads((ENGINE.parent / 'cities' / 'tahoe-yosemite.json').read_text())))
+            code = ('import sys,threading,time;sys.path.insert(0,"..");import world;got=[]\n'
+                    'def other():\n  with world.overpass_slot():got.append(time.monotonic())\n'
+                    't=threading.Thread(target=other)\n'
+                    'with world.overpass_slot():\n  t.start();time.sleep(1.);held=bool(got);t0=time.monotonic()\n'
+                    't.join(10);print(held,bool(got),world._overpass("https://overpass-api.de/api/interpreter"),world._overpass("https://example.org/x"))')
+            env = {**os.environ, 'CITYBUILD_WORKSPACE': str(ws), 'CITYBUILD_OVERPASS_SLOTS': '1'}
+            out = subprocess.run([sys.executable, '-c', code], cwd=str(ENGINE / 'regional'), env=env, capture_output=True, text=True, check=True).stdout
+            self.assertEqual(out.split(), ['False', 'True', 'True', 'False'])   # the second request waited for the first
+
     def test_glb_writer(self):
         with tempfile.TemporaryDirectory() as d:
             ws = Path(d)

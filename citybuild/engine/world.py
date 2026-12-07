@@ -192,9 +192,60 @@ def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 _last = 0.
 
 
+class overpass_slot:
+    """One of the machine's slots for a request to a public Overpass server: at most sources.osm.overpass_slots (default
+    1; CITYBUILD_OVERPASS_SLOTS overrides) at a time across every citybuild process of this user, held by an OS lock on
+    one of that many files in the temporary folder (the lock goes with a process that dies). The public servers allow
+    about two requests at a time per address, and a home connection is one address for every machine behind it."""
+
+    def __init__(self):
+        try:
+            self.n = max(1, int(os.environ.get('CITYBUILD_OVERPASS_SLOTS') or CONFIG.get('sources', {}).get('osm', {}).get('overpass_slots', 1)))
+        except ValueError:
+            self.n = 1
+        self.f = None
+
+    @staticmethod
+    def _lock(f, on):
+        f.seek(0)
+        if os.name == 'nt':
+            import msvcrt
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK if on else msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), (fcntl.LOCK_EX | fcntl.LOCK_NB) if on else fcntl.LOCK_UN)
+
+    def __enter__(self):
+        import tempfile
+        folder = Path(tempfile.gettempdir()) / 'citybuild-overpass'
+        folder.mkdir(parents=True, exist_ok=True)
+        while True:
+            for k in range(self.n):
+                f = open(folder / f'slot-{k}.lock', 'a+b')
+                try:
+                    self._lock(f, True)
+                    self.f = f
+                    return self
+                except OSError:
+                    f.close()
+            time.sleep(2)
+
+    def __exit__(self, *exc):
+        try:
+            self._lock(self.f, False)
+        finally:
+            self.f.close()
+
+
+def _overpass(url):
+    return 'overpass' in urllib.parse.urlparse(url).netloc or url == CONFIG.get('sources', {}).get('osm', {}).get('overpass')
+
+
 def fetch(url, path, body=None, retries=5):
-    """An atomic payload plus checksum receipt is the cache unit. No partial reuse; a changed cache is an error."""
+    """An atomic payload plus checksum receipt is the cache unit. No partial reuse; a changed cache is an error.
+    Requests to an Overpass server wait for a machine-wide slot (overpass_slot) and back off for minutes, not seconds."""
     global _last
+    import contextlib
     path = Path(path)
     receipt = path.with_suffix(path.suffix + '.request.json')
     request_hash = hashlib.sha256((url + '\n' + (body.decode() if body else '')).encode()).hexdigest()
@@ -204,14 +255,16 @@ def fetch(url, path, body=None, retries=5):
             return path
         raise RuntimeError(f'Cache changed: {path.name}; use a new CITY_SNAPSHOT rather than silently replacing a snapshot')
     path.parent.mkdir(parents=True, exist_ok=True)
+    busy = _overpass(url)
     for attempt in range(retries):
         time.sleep(max(0, 1.15 - (time.monotonic() - _last)))
         _last = time.monotonic()
         try:
             req = urllib.request.Request(url, data=body, headers={'User-Agent': UA, 'Accept-Encoding': 'identity'})
-            with urllib.request.urlopen(req, timeout=300) as response:
-                data = response.read()
-                headers = dict(response.headers)
+            with overpass_slot() if busy else contextlib.nullcontext():
+                with urllib.request.urlopen(req, timeout=300) as response:
+                    data = response.read()
+                    headers = dict(response.headers)
             if path.suffix == '.json':
                 obj = json.loads(data)
                 if isinstance(obj, dict) and ('error' in obj or 'remark' in obj):
@@ -229,7 +282,7 @@ def fetch(url, path, body=None, retries=5):
             print(f'RETRY {attempt + 1}/{retries} {path.name}: {exc}', flush=True)
             if attempt + 1 == retries:
                 raise
-            time.sleep(min(45, 3 * 2 ** attempt))
+            time.sleep(min(300, 30 * 2 ** attempt) if busy else min(45, 3 * 2 ** attempt))
 
 
 def query(url, params): return url + '?' + urllib.parse.urlencode(params)

@@ -45,6 +45,7 @@ NHD = SOURCES.get('nhd', {}).get('service', 'https://hydro.nationalmap.gov/arcgi
 NHD_LAYERS = SOURCES.get('nhd', {}).get('layers', {'waterbody': 9, 'area': 8, 'flowline': 3})
 GNIS = SOURCES.get('gnis', {}).get('files', ['https://prd-tnm.s3.amazonaws.com/StagedProducts/GeographicNames/DomesticNames/DomesticNames_CA_Text.zip'])
 OVERPASS = SOURCES.get('osm', {}).get('overpass', 'https://overpass-api.de/api/interpreter')
+EXTRACTS = SOURCES.get('osm', {}).get('extracts', [])
 REGION = CONFIG.get('region', {})
 CELLS = int(REGION.get('dem_cells', 512))
 ERRORS = REGION.get('lod_errors_m', [1.5, 5., 15.])
@@ -218,6 +219,13 @@ def nhd(name, key, box):
 
 
 def osm(name, box):
+    if EXTRACTS:
+        # Read locally: osm_extract.py writes each chunk's highway ways from the Geofabrik extracts (`citybuild region`
+        # runs it once before the chunks), so many chunks at once never load the public Overpass servers.
+        path = DL / 'osm-local' / f'{name}.json'
+        if not path.exists():
+            raise SystemExit(f'No local OpenStreetMap for {name}: run `citybuild region` (it reads the extracts first) or osm_extract.py --chunks {name}')
+        return read_json(path).get('elements', [])
     w, s = ll(box[0] - 50, box[1] - 50)
     e, n = ll(box[2] + 50, box[3] + 50)
     q = f'[out:json][timeout:120];(way[highway]({s},{w},{n},{e}););out body geom;'

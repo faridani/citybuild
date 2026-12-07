@@ -277,6 +277,9 @@ def _chunks(ctx, a):
 def cmd_region(a):
     ctx = Context(a)
     names = _chunks(ctx, a)
+    if ctx.cfg.get('sources', {}).get('osm', {}).get('extracts'):
+        # One pass over the Geofabrik extracts for every chunk first, so the chunk workers read OpenStreetMap locally.
+        ctx.step('region-osm', python(REGIONAL / 'osm_extract.py', '--chunks', ','.join(names)))
     jobs = [(n, python(REGIONAL / 'chunk.py', '--chunk', n, '--trees', a.trees), ctx.logs / 'region' / f'{n}.log') for n in names
             if a.force or not (ctx.path('region') / n / 'manifest.json').exists()]
     run_many(jobs, ctx.env(), a.workers, 'region chunks', retries=a.retries)

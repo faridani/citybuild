@@ -255,7 +255,8 @@ citybuild -w eastbay run --all                    # fetch, overture, prepare, ki
 
 Beyond the cities, `citybuild region` builds open country in 4 km chunks on the same grid: terrain from the USGS 3DEP
 DEM at three levels of detail, a ground colour texture from LANDFIRE cover, slope and curvature, lakes, rivers and streams from NHDPlus HR, roads and trails
-from OpenStreetMap, trees as instances from LANDFIRE (or the lidar canopy) and GNIS names, every input with a receipt.
+from OpenStreetMap (Geofabrik extracts read locally with pyosmium, `pip install osmium`), trees as instances from
+LANDFIRE (or the lidar canopy) and GNIS names, every input with a receipt.
 `cities/tahoe-yosemite.json` covers Lake Tahoe to Yosemite:
 
 ```bash
