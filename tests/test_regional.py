@@ -49,6 +49,54 @@ class Regional(unittest.TestCase):
             self.assertEqual(doc['materials'][0]['name'], 'rg_rock')
             self.assertEqual(doc['accessors'][0]['max'], [10.0, 1.0, 0.0])   # glTF Y up, Z south
 
+    def workspace(self, d):
+        ws = Path(d)
+        (ws / 'citybuild.json').write_text(json.dumps(json.loads((ENGINE.parent / 'cities' / 'tahoe-yosemite.json').read_text())))
+        return ws
+
+    def test_glb_winding_and_texture(self):
+        """A clockwise triangle with upward normals is turned to face up; a textured part embeds its image and reads
+        it through TEXCOORD_1."""
+        with tempfile.TemporaryDirectory() as d:
+            ws = self.workspace(d)
+            out = ws / 't.glb.gz'
+            code = '\n'.join([
+                'import sys, json, pathlib', 'sys.path.insert(0, ".")', 'import numpy as np, glb',
+                'v = np.array([[0, 0, 0], [0, 10, 0], [10, 0, 0]], float); n = np.array([[0, 0, 1]] * 3, float)',
+                't = np.array([[0, 1, 2]]); uv = v[:, :2] / 10',
+                'print(json.dumps(glb.oriented(v, n, t).tolist()))',
+                f'glb.write(pathlib.Path(r"{out}"), {{"rg_ground": (v, n, t, uv)}}, {{}}, (0, 0, 0), {{"rg_ground": (bytes([255, 216, 1, 2]), "image/jpeg")}})'])
+            self.assertEqual(json.loads(self.run_code(code, ws).strip()), [[0, 2, 1]])
+            raw = gzip.decompress(out.read_bytes())
+            n = struct.unpack('<I', raw[12:16])[0]
+            doc = json.loads(raw[20:20 + n])
+            self.assertIn('TEXCOORD_1', doc['meshes'][0]['primitives'][0]['attributes'])
+            self.assertEqual(doc['materials'][0]['pbrMetallicRoughness']['baseColorTexture'], {'index': 0, 'texCoord': 1})
+            self.assertEqual(doc['images'][0]['mimeType'], 'image/jpeg')
+
+    def test_ground_colour_meets_across_chunks(self):
+        """The noise field is the same wherever it is computed (no seam at a chunk edge); steep ground is bare rock;
+        the texture is 512 x 512 for a 513 x 513 DEM with its pad."""
+        with tempfile.TemporaryDirectory() as d:
+            ws = self.workspace(d)
+            code = '\n'.join([
+                'import sys', 'sys.path.insert(0, ".")', 'import numpy as np, chunk',
+                'x = np.linspace(3990, 4010, 401); a = chunk.noise(x, 0 * x + 5., 23., 1); b = chunk.noise(x[200:], 0 * x[200:] + 5., 23., 1)',
+                'print(float(np.abs(np.diff(a)).max()), float(np.abs(a[200:] - b).max()))',
+                'P = chunk.PAD; n = 513 + 2 * P; z = np.zeros((n, n)); z[:, n // 2:] += np.arange(n - n // 2) * 20.',
+                'evc = np.full((141, 141), 150); col, forest = chunk.ground_texture(z, P, 0., 0., 4000 / 512, evc, chunk.MARGIN)',
+                'print(col.shape[0], col.shape[1], col.shape[2], int(col.min() >= 0), int(col.max() <= 1))',
+                'rock = np.asarray(chunk.GROUND["rock"])',
+                'print(float(np.abs(col[:, 300] - rock).max()), float(np.abs(col[:, 100] - rock).max()))'])
+            out = self.run_code(code, ws).strip().splitlines()
+            step, same = map(float, out[0].split())
+            self.assertLess(step, .02)                 # continuous
+            self.assertEqual(same, 0.)                 # the same value wherever it is computed
+            self.assertEqual(out[1].split(), ['512', '512', '3', '1', '1'])
+            steep, flat = map(float, out[2].split())
+            self.assertLess(steep, .12)                # a 69 degree slope is granite (with streaks and shading)
+            self.assertGreater(flat, .05)              # flat forest is not
+
 
 if __name__ == '__main__':
     unittest.main()

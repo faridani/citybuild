@@ -7,15 +7,19 @@ north -4 to 0 km in the city frame). Writes <workspace>/region/<chunk>/:
   terrain-lod0.glb.gz .. lod2   USGS 3DEP DEM on a 513 x 513 grid (7.8 m), an adaptive triangulation that keeps the
                                 points whose height differs from the next coarser grid by more than 1.5 / 5 / 15 m (and
                                 every second / eighth / 32nd point on the edge, so neighbours meet), smooth normals, a 4 m
-                                skirt round the edge; one primitive per ground cover from LANDFIRE 2024 existing
-                                vegetation cover (rock, sparse, forest, shrub, grass, snow, developed, water bed)
+                                skirt round the edge; one ground material whose colour texture (512 / 256 / 128 texels)
+                                mixes LANDFIRE 2024 existing vegetation cover shares (rock, duff, forest floor, shrub,
+                                grass, snow, developed, water bed) with bare granite on steep slopes, darker hollows,
+                                lighter ridges and value noise in world coordinates; LOD1 and LOD2 add the forest
+                                canopy's colour, for distances where tree instances are not drawn
   water.glb.gz                  NHDPlus HR waterbodies and areas at the DEM's hydro-flattened surface, flowlines as
                                 ribbons; glaciers and ice fields as snow
   roads.glb.gz                  OpenStreetMap highways, tracks and paths as ribbons on the terrain
   trees.json.gz                 tree instances [east, north, ground, height, crown radius, class] from LANDFIRE tree
                                 cover and height on a jittered grid (--trees landfire), or from the lidar canopy height
                                 model where the config's collections cover the chunk (--trees lidar)
-  names.json                    GNIS names (summits, cliffs, falls, lakes, valleys, ...) in the chunk with elevation
+  names.json                    GNIS names (summits, cliffs, falls, lakes, valleys, ...) in the chunk, with the DEM's
+                                elevation where GNIS gives none
   manifest.json                 every input's receipt (URL, time, SHA-256), the frame and its east-west stretch here,
                                 triangle and instance counts
 """
@@ -46,13 +50,19 @@ CELLS = int(REGION.get('dem_cells', 512))
 ERRORS = REGION.get('lod_errors_m', [1.5, 5., 15.])
 EDGE = REGION.get('edge_steps', [2, 8, 32])
 
-# Ground cover materials (linear colour, roughness): restrained natural colours.
-PALETTE = {'rg_rock': ([.40, .39, .37], .92), 'rg_sparse': ([.30, .28, .24], .95), 'rg_forest': ([.075, .085, .055], .97),
-           'rg_shrub': ([.17, .16, .10], .96), 'rg_grass': ([.20, .23, .09], .95), 'rg_snow': ([.80, .82, .85], .55),
-           'rg_developed': ([.28, .27, .25], .9), 'rg_waterbed': ([.13, .13, .11], .95), 'rg_skirt': ([.22, .21, .18], .97),
-           'rg_water': ([.03, .055, .065], .06), 'rg_road': ([.075, .075, .075], .9), 'rg_track': ([.28, .24, .18], .95),
-           'rg_trail': ([.34, .29, .22], .96)}
-COVER = ['rg_rock', 'rg_sparse', 'rg_forest', 'rg_shrub', 'rg_grass', 'rg_snow', 'rg_developed', 'rg_waterbed']
+# Materials (linear colour, roughness). The terrain is one material with a colour texture (below).
+PALETTE = {'rg_ground': ([1., 1., 1.], .95), 'rg_snow': ([.80, .82, .85], .55), 'rg_water': ([.03, .055, .065], .06),
+           'rg_road': ([.075, .075, .075], .9), 'rg_track': ([.28, .24, .18], .95), 'rg_trail': ([.34, .29, .22], .96)}
+# Ground colours (linear RGB), restrained and natural, mixed per texel from LANDFIRE cover shares, slope (bare granite on
+# steep ground), curvature (darker hollows, lighter ridges) and value noise in world coordinates, so chunks meet.
+GROUND = {'rock': (.25, .235, .215), 'rock_dark': (.12, .113, .10), 'duff': (.16, .115, .07), 'forest': (.07, .058, .035),
+          'shrub': (.13, .13, .075), 'grass_dry': (.29, .24, .12), 'grass_green': (.12, .155, .06), 'snow': (.78, .80, .83),
+          'developed': (.25, .24, .22), 'waterbed': (.10, .10, .085)}
+CANOPY = (.035, .05, .03)     # conifer forest seen from above: the far LODs' texture, where tree instances are not drawn
+SHARES = ['rock', 'duff', 'forest', 'shrub', 'herb', 'snow', 'developed', 'waterbed']
+MARGIN = 120          # metres of LANDFIRE fetched beyond the chunk, so the blurred cover meets the neighbour's
+PAD = 12              # DEM samples fetched beyond the chunk on every side, so slope and curvature meet the neighbour's
+TEXELS = [512, 256, 128]
 NAMED = {'Summit', 'Cliff', 'Falls', 'Lake', 'Valley', 'Pillar', 'Arch', 'Ridge', 'Range', 'Gap', 'Basin', 'Glacier', 'Spring',
          'Stream', 'Flat', 'Bench', 'Slope', 'Island', 'Park', 'Populated Place', 'Locale', 'Crater', 'Reservoir'}
 
@@ -68,14 +78,16 @@ def image(url, params, path):
     return np.flipud(np.asarray(Image.open(path)))          # rows south to north
 
 
-def dem(name, x0, y0, step, n):
-    """Heights (z = elevation - datum) at x0 + i * step, y0 + j * step for i, j in 0..n; row j, column i."""
-    w, s = ll(x0 - step / 2, y0 - step / 2)
-    e, nn = ll(x0 + n * step + step / 2, y0 + n * step + step / 2)
-    a = image(ELEVATION + '/exportImage', {'bbox': f'{w},{s},{e},{nn}', 'bboxSR': 4326, 'imageSR': 4326, 'size': f'{n + 1},{n + 1}',
+def dem(name, x0, y0, step, n, pad=0):
+    """Heights (z = elevation - datum) at x0 + i * step, y0 + j * step for i, j in -pad..n + pad; row j + pad, column
+    i + pad."""
+    w, s = ll(x0 - (pad + .5) * step, y0 - (pad + .5) * step)
+    e, nn = ll(x0 + (n + pad + .5) * step, y0 + (n + pad + .5) * step)
+    size = n + 1 + 2 * pad
+    a = image(ELEVATION + '/exportImage', {'bbox': f'{w},{s},{e},{nn}', 'bboxSR': 4326, 'imageSR': 4326, 'size': f'{size},{size}',
                                            'format': 'tiff', 'pixelType': 'F32', 'noData': -9999, 'interpolation': 'RSP_BilinearInterpolation',
                                            'adjustAspectRatio': 'false', 'renderingRule': json.dumps({'rasterFunction': 'None'})},
-              DL / 'dem' / f'{name}-{n}.tif').astype(np.float64)
+              DL / 'dem' / (f'{name}-{n}-p{pad}.tif' if pad else f'{name}-{n}.tif')).astype(np.float64)
     bad = ~np.isfinite(a) | (a < -500)
     if bad.all():
         raise RuntimeError(f'{name}: no elevation')
@@ -86,27 +98,96 @@ def dem(name, x0, y0, step, n):
     return a - DATUM
 
 
-def landfire(name, product, x0, y0, size):
+def landfire(name, product, x0, y0, size, tag=''):
     m = int(round(size / 30.))
     w, s = ll(x0, y0)
     e, n = ll(x0 + size, y0 + size)
+    # adjustAspectRatio false: by default the service widens the latitude span to square degree pixels (26% here).
     return image(LANDFIRE + f'/LF2024_{product}_CONUS/ImageServer/exportImage',
                  {'bbox': f'{w},{s},{e},{n}', 'bboxSR': 4326, 'imageSR': 4326, 'size': f'{m},{m}', 'format': 'tiff',
-                  'interpolation': 'RSP_NearestNeighbor'}, DL / 'landfire' / f'{name}-{product}.tif').astype(np.int32)
+                  'interpolation': 'RSP_NearestNeighbor', 'adjustAspectRatio': 'false'}, DL / 'landfire' / f'{name}-{product}{tag}.tif').astype(np.int32)
 
 
-def cover_class(evc):
-    """LANDFIRE existing vegetation cover codes to COVER indices: 11 water, 12 snow and ice, 13-30 developed, 31 barren,
-    100 sparse, 101-199 tree cover %, 201-299 shrub cover %, 301-399 herb cover %."""
-    c = np.full(evc.shape, 1, np.int8)
-    c[evc == 31] = 0
-    c[(evc >= 101) & (evc <= 199)] = 2
-    c[(evc >= 201) & (evc <= 299)] = 3
-    c[(evc >= 301) & (evc <= 399)] = 4
-    c[evc == 12] = 5
-    c[(evc >= 13) & (evc <= 30)] = 6
-    c[evc == 11] = 7
-    return c
+def cover_shares(evc):
+    """LANDFIRE existing vegetation cover codes to shares of SHARES per cell: 11 water, 12 snow and ice, 13-30
+    developed, 31 barren, 100 sparse (half rock), 101-199 tree cover %, 201-299 shrub cover %, 301-399 herb cover %;
+    the uncovered rest of a vegetated cell is bare duff."""
+    v = evc.astype(np.int32)
+    s = np.zeros((len(SHARES),) + v.shape, np.float32)
+    p = np.clip((v % 100) / 100., 0, 1)
+    rock, duff, forest, shrub, herb, snow, developed, waterbed = range(len(SHARES))
+    s[duff] = 1
+    for lo, hi, k in ((101, 199, forest), (201, 299, shrub), (301, 399, herb)):
+        m = (v >= lo) & (v <= hi)
+        s[k][m] = p[m]; s[duff][m] = 1 - p[m]
+    m = v == 100
+    s[rock][m] = s[duff][m] = .5
+    for m, k in ((v == 31, rock), (v == 12, snow), ((v >= 13) & (v <= 30), developed), (v == 11, waterbed)):
+        s[:, m] = 0; s[k][m] = 1
+    return s
+
+
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def noise(x, y, scale, seed):
+    """Value noise in [0, 1] on a lattice of `scale` metres in the city frame: the same field everywhere, so neighbouring
+    chunks meet without a seam."""
+    gx, gy = np.asarray(x, float) / scale, np.asarray(y, float) / scale
+    ix, iy = np.floor(gx).astype(np.int64), np.floor(gy).astype(np.int64)
+    fx, fy = gx - ix, gy - iy
+
+    def h(a, b):
+        q = (a * 374761393 + b * 668265263 + seed * 1442695041) & 0xffffffff
+        q = ((q ^ (q >> 13)) * 1274126177) & 0xffffffff
+        return ((q ^ (q >> 16)) & 0xffff) / 65535.
+    u = fx * fx * (3 - 2 * fx); w = fy * fy * (3 - 2 * fy)
+    a = h(ix, iy) + (h(ix + 1, iy) - h(ix, iy)) * u
+    b = h(ix, iy + 1) + (h(ix + 1, iy + 1) - h(ix, iy + 1)) * u
+    return a + (b - a) * w
+
+
+def ground_texture(z, pad, x0, y0, step, evc, margin):
+    """Ground colour (linear RGB) on n x n texels between the chunk's DEM samples, rows south to north, and the forest
+    share per texel. z carries `pad` samples beyond the chunk on every side and evc `margin` metres, so slope,
+    curvature and blurred cover meet the neighbour's."""
+    from scipy import ndimage
+    n = z.shape[0] - 1 - 2 * pad
+    cell = (CHUNK + 2 * margin) / evc.shape[0]
+    X, Y = np.meshgrid(x0 + (np.arange(n) + .5) * step, y0 + (np.arange(n) + .5) * step)
+    rr = (Y - (y0 - margin)) / cell - .5; cc = (X - (x0 - margin)) / cell - .5
+    w = np.stack([ndimage.map_coordinates(ndimage.gaussian_filter(s, .8), [rr, cc], order=1, mode='nearest') for s in cover_shares(evc)])
+    w /= np.maximum(w.sum(axis=0), 1e-6)
+    inner = (slice(pad, pad + n), slice(pad, pad + n))
+    zc = (z[:-1, :-1] + z[1:, :-1] + z[:-1, 1:] + z[1:, 1:]) / 4
+    dzx = (z[:-1, 1:] + z[1:, 1:] - z[:-1, :-1] - z[1:, :-1]) / (2 * step)
+    dzy = (z[1:, :-1] + z[1:, 1:] - z[:-1, :-1] - z[:-1, 1:]) / (2 * step)
+    slope = np.degrees(np.arctan(np.hypot(dzx, dzy)))[inner]
+    curv = (ndimage.laplace(ndimage.gaussian_filter(zc, 2.)) / (step * step))[inner]      # 1/m: positive in hollows
+    zc = zc[inner]
+    G = {k: np.asarray(c, np.float32) for k, c in GROUND.items()}
+    fine = .6 * noise(X, Y, 23., 1) + .4 * noise(X, Y, 7., 2)
+    wet = np.clip(noise(X, Y, 420., 3) * 1.2 - .1 + (zc + DATUM - 1500) / 2500, 0, 1)    # high meadows greener
+    rock = G['rock'] + (G['rock_dark'] - G['rock']) * (np.clip(fine * 1.6 - .5, 0, 1) * .7)[..., None]
+    colour = {'rock': rock, 'herb': G['grass_dry'] + (G['grass_green'] - G['grass_dry']) * wet[..., None]}
+    col = sum(w[k][..., None] * colour.get(name, G.get(name)) for k, name in enumerate(SHARES))
+    bare = smoothstep(34., 52., slope) * (1 - .5 * w[SHARES.index('forest')]) * (1 - w[SHARES.index('snow')])
+    col = col + (rock - col) * bare[..., None]
+    shade = 1 + np.clip(-curv * 25, -.12, .08) + (fine - .5) * .16
+    return np.clip(col * shade[..., None], 0, 1), w[SHARES.index('forest')] * (1 - bare)
+
+
+def jpeg(col, size):
+    """A linear colour grid (rows south to north) averaged to size x size texels, as an sRGB JPEG with north up."""
+    from PIL import Image
+    f = max(1, col.shape[0] // size); size = col.shape[0] // f
+    c = col[:size * f, :size * f].reshape(size, f, size, f, 3).mean(axis=(1, 3))
+    srgb = np.where(c <= .0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - .055)
+    buf = io.BytesIO()
+    Image.fromarray((np.flipud(srgb) * 255 + .5).clip(0, 255).astype(np.uint8)).save(buf, 'JPEG', quality=90, optimize=True)
+    return buf.getvalue()
 
 
 def nhd(name, key, box):
@@ -197,27 +278,17 @@ def select(z, err, edge, base=64):
     return keep
 
 
-def terrain(z, x0, y0, step, err, edge, cover, cover_step):
+def terrain(z, x0, y0, step, err, edge):
+    """One 'rg_ground' primitive: the adaptive triangulation and its skirt, with uv1 over the chunk for the colour
+    texture (u east, v = 0 at the north edge)."""
     from scipy.spatial import Delaunay
     keep = select(z, err, edge)
     jj, ii = np.nonzero(keep)
     pts = np.column_stack([x0 + ii * step, y0 + jj * step])
     tri = Delaunay(pts).simplices
-    zz = z[jj, ii]
     gy, gx = np.gradient(z, step)
     nrm = np.column_stack([-gx[jj, ii], -gy[jj, ii], np.ones(len(ii))])
-    v = np.column_stack([pts, zz])
-    cen = pts[tri].mean(axis=1)
-    ci = np.clip(((cen[:, 1] - y0) / cover_step).astype(int), 0, cover.shape[0] - 1)
-    cj = np.clip(((cen[:, 0] - x0) / cover_step).astype(int), 0, cover.shape[1] - 1)
-    cls = cover[ci, cj]
-    parts = {}
-    for k, mat in enumerate(COVER):
-        t = tri[cls == k]
-        if len(t):
-            used = np.unique(t)
-            remap = np.full(len(v), -1); remap[used] = np.arange(len(used))
-            parts[mat] = (v[used], nrm[used], remap[t])
+    v = np.column_stack([pts, z[jj, ii]])
     # Skirt: a 4 m apron down from every edge so neighbouring chunks never show a crack.
     sv, sn, st = [], [], []
     n = z.shape[0] - 1
@@ -232,8 +303,10 @@ def terrain(z, x0, y0, step, err, edge, cover, cover_step):
             sn += [(out[0], out[1], 0)] * 4
             st += [(base, base + 2, base + 1), (base, base + 3, base + 2)] if side in (0, 3) else [(base, base + 1, base + 2), (base, base + 2, base + 3)]
     if sv:
-        parts['rg_skirt'] = (np.asarray(sv), np.asarray(sn, float), np.asarray(st))
-    return parts, int(keep.sum())
+        tri = np.vstack([tri, np.asarray(st) + len(v)])
+        v = np.vstack([v, np.asarray(sv, float)]); nrm = np.vstack([nrm, np.asarray(sn, float)])
+    uv = np.column_stack([(v[:, 0] - x0) / CHUNK, 1 - (v[:, 1] - y0) / CHUNK])
+    return {'rg_ground': (v, nrm, tri, uv)}, int(keep.sum())
 
 
 def height_at(z, x0, y0, step):
@@ -341,17 +414,21 @@ def main():
     x0, y0, x1, y1 = chunk_box(name)
     step = CHUNK / CELLS
     folder = OUT / name
-    z = dem(name, x0, y0, step, CELLS)
+    zp = dem(name, x0, y0, step, CELLS, PAD)
+    z = zp[PAD:-PAD, PAD:-PAD]
     H = height_at(z, x0, y0, step)
     evc = landfire(name, 'EVC', x0, y0, CHUNK)
     evh = landfire(name, 'EVH', x0, y0, CHUNK)
-    cover = cover_class(evc)
-    cstep = CHUNK / cover.shape[0]
+    colour, forest = ground_texture(zp, PAD, x0, y0, step, landfire(name, 'EVC', x0 - MARGIN, y0 - MARGIN, CHUNK + 2 * MARGIN, f'-m{MARGIN}'), MARGIN)
+    far = colour + (np.asarray(CANOPY) - colour) * (.85 * forest)[..., None]     # far LODs: the forest seen from above
     tile = sbox(x0, y0, x1, y1)
     counts = {}
     for lod, (err, edge) in enumerate(zip(ERRORS, EDGE)):
-        parts, kept = terrain(z, x0, y0, step, err, edge, cover, cstep)
-        counts[f'terrain-lod{lod}'] = {'triangles': glb.write(folder / f'terrain-lod{lod}.glb.gz', parts, PALETTE, (x0, y0, 0)), 'points': kept}
+        parts, kept = terrain(z, x0, y0, step, err, edge)
+        size = min(TEXELS[min(lod, len(TEXELS) - 1)], colour.shape[0])
+        tex = {'rg_ground': (jpeg(far if lod else colour, size), 'image/jpeg')}
+        counts[f'terrain-lod{lod}'] = {'triangles': glb.write(folder / f'terrain-lod{lod}.glb.gz', parts, PALETTE, (x0, y0, 0), tex),
+                                       'points': kept, 'texels': size}
     # Water: lakes and reservoirs flat at their median surface; river areas and flowlines follow the DEM.
     water = {}
     lakes, areas, ice = [], [], []
@@ -416,6 +493,10 @@ def main():
                                                                      'source': source, 'trees': trees}, separators=(',', ':')).encode(), 6, mtime=0))
     counts['trees'] = {'count': len(trees), 'source': source}
     names = gnis((x0, y0, x1, y1))
+    for q in names:
+        if q['elevation_m'] is None:         # the GNIS text files no longer carry elevations: read the DEM at the point
+            q['elevation_m'] = round(float(H(np.array([q['enu_m'][0]]), np.array([q['enu_m'][1]]))[0]) + DATUM, 1)
+            q['elevation_source'] = 'USGS 3DEP DEM at the GNIS point'
     write_json(folder / 'names.json', {'source': 'USGS GNIS domestic names (public domain)', 'names': names}, True)
     # Receipts of every download the chunk used.
     receipts = []

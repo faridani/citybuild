@@ -18,16 +18,34 @@ citybuild -w yosemite region-render --chunks rep060_nm002,rep061_nm001
 Each chunk (`region/<chunk>/`) holds:
 - terrain at three levels of detail from the 3DEP DEM (513 x 513 samples, 7.8 m) as an adaptive triangulation keeping
   every point more than 1.5 / 5 / 15 m off the next coarser grid, with shared edge points and a 4 m skirt so chunks
-  meet, smooth normals, and ground cover materials from LANDFIRE 2024 existing vegetation cover;
+  meet, and smooth normals; every triangle wound to face its normals, so engines that cull back faces show it;
+- one ground material with an embedded colour texture (512, 256 and 128 texels for the three LODs, 7.8 m a texel at
+  LOD0): LANDFIRE 2024 cover shares per 30 m cell (rock, duff, forest floor, shrub, grass, snow, developed, water bed;
+  the uncovered share of a vegetated cell is bare duff), blurred across cells, then bare granite where the slope passes
+  34-52°, darker hollows and lighter ridges from the DEM's curvature, greener grass with height, and value noise in
+  world coordinates. The DEM is fetched 12 samples and LANDFIRE 120 m beyond the chunk, so slope, curvature, blur and
+  noise all meet the neighbour's without a seam. LOD1 and LOD2 add the forest canopy's colour by tree cover, for the
+  distances where tree instances are not drawn;
 - water from NHDPlus HR (lakes flat at their surface, river areas and streams on the terrain, glaciers as snow);
 - roads, tracks and trails from OpenStreetMap as draped ribbons;
 - tree instances from LANDFIRE tree cover and height (or from the lidar canopy with `--trees lidar`);
-- GNIS names with elevations;
+- GNIS names, with the DEM's elevation at the point (the GNIS text files no longer carry one);
 - a manifest with every input's receipt and the frame's east-west stretch at the chunk.
 
-The Yosemite Valley test (8 chunks, El Capitan to Half Dome): 79,000 to 123,000 terrain triangles a chunk at LOD0,
-8,000 to 12,000 at LOD2, about 60,000 trees and 3 to 5 MB a chunk; the build takes about 2 seconds a chunk once its
-downloads are cached, the downloads a few minutes (USGS services retry often).
+LANDFIRE and 3DEP are fetched with `adjustAspectRatio=false`: by default the ArcGIS image services widen the latitude
+span until degree pixels are square (26% more than asked here), which squeezed cover and trees north-south.
+
+The Yosemite Valley test (8 chunks, El Capitan to Half Dome): 45,000 to 123,000 terrain triangles a chunk at LOD0,
+2,300 to 11,500 at LOD2, 56,000 to 88,000 trees and 2.3 to 4.9 MB a chunk (26 MB for the eight); the build takes 4 to
+10 seconds a chunk once its downloads are cached, the downloads a few minutes (USGS services reset connections often
+and are retried).
+
+`citybuild region-render` renders an aerial and every view in `region.views` (`from` and `to` as latitude, longitude
+and metres above sea level, or `above_ground_m` for the camera; a camera is never put below the terrain). The
+Tahoe-Yosemite config has Tunnel View, Glacier Point and El Capitan Meadow. What they show today: the valley's shape,
+walls, forest and meadows in the right places, under a low sun with height-dependent haze; the big walls are smooth
+curtains because a 7.8 m heightfield cannot hold a vertical face (the landform packages below are the fix), and the
+trees are the street library's coastal pine and oak, not Sierra species.
 
 Not built yet: OpenStreetMap extracts (chunks still query Overpass), towns at full detail (city configs for each), the
 landform packages, NLCD (LANDFIRE covers ground cover for now), and park and forest boundaries.
@@ -45,7 +63,7 @@ stretch at the chunk's centre. A later frame change (one origin per region) is p
 | Layer | Unit | Source | Resolution | Size (whole region, compressed) |
 |---|---|---|---|---|
 | Terrain | 4 km chunks (8 x 8 city tiles), three LODs | USGS 3DEP 1/3 arc-second DEM (about 10 m) everywhere, 1 m where the lidar DEM exists | LOD0 simplified to 0.5 m vertical error, LOD2 about 60 m | about 5 GB |
-| Ground cover | per terrain triangle material | LANDFIRE existing vegetation type (30 m), NLCD land cover (30 m), NAIP colour (one per material per chunk) | 30 m | in the terrain |
+| Ground cover | a colour texture per chunk and LOD | LANDFIRE existing vegetation cover (30 m) mixed with the DEM's slope and curvature; NLCD land cover (30 m) planned | 7.8 m texels at LOD0 | in the terrain |
 | Water | polygons with a surface height | USGS NHDPlus HR waterbodies, areas and flowlines | 1:24,000 | under 100 MB |
 | Trees | instance lists (position, height, crown, class) | 3DEP lidar canopy height where flown (most of the Sierra in 2022), else LANDFIRE height and cover sampled on a Poisson disc | one per crown | about 2-4 GB at 8 bytes a tree |
 | Roads and trails | ribbons on the terrain | OpenStreetMap (a Geofabrik extract, not Overpass), USFS roads and trails, NPS trails | as mapped | under 1 GB |
@@ -93,11 +111,13 @@ See [data-sources.md](data-sources.md) for the full table with licences. For the
 ## Order of work
 
 1. An OpenStreetMap extract reader (Geofabrik `.osm.pbf` through pyosmium) writing the snapshot format the city
-   pipeline already reads, so big areas do not depend on public Overpass servers.
-2. Terrain chunks: 3DEP DEM per 4 km chunk, quadric-error simplification to a vertical error, skirts between LODs,
-   ground-cover materials from LANDFIRE and NLCD.
-3. Water from NHDPlus HR with surface heights from the DEM.
-4. Tree instance lists from lidar canopy (the city `trees` function per chunk) and from LANDFIRE where no lidar.
-5. Roads and trails draped on the terrain.
-6. Town configs, starting with Yosemite Valley and South Lake Tahoe.
-7. Landform packages for Half Dome and El Capitan.
+   pipeline already reads, so big areas do not depend on public Overpass servers. *Not built.*
+2. Terrain chunks: 3DEP DEM per 4 km chunk simplified to a vertical error, skirts, a ground colour texture from
+   LANDFIRE (NLCD still to add). *Built (adaptive grid selection rather than quadric-error simplification).*
+3. Water from NHDPlus HR with surface heights from the DEM. *Built.*
+4. Tree instance lists from lidar canopy (the city `trees` function per chunk) and from LANDFIRE where no lidar. *Built.*
+5. Roads and trails draped on the terrain. *Built.*
+6. Town configs, starting with Yosemite Valley and South Lake Tahoe. *Not built.*
+7. Landform packages for Half Dome and El Capitan. *Not built; the review renders show why they come next.*
+8. Sierra tree species in the street library (ponderosa and Jeffrey pine, incense cedar, red and white fir, black oak,
+   giant sequoia) in place of the coastal pine and oak. *Not built.*
