@@ -67,7 +67,9 @@ def finish(name,root=NEXT):
         if name in detail_selection()['yard_tiles']:
             from a4_yard_seams import finalize as finish_yards
             allowed=PANE_WINDOWS;s=m['stats'];need=s['near_with_kit_triangles']-target-pane_savings(cat,s['kit_parts'])
-            if need>0:finish_yards(name,root,need)
+            # Yards first; when they cannot cover the whole need (measured roofs and levels add geometry the selection
+            # was not made for), the rest comes from the general facade detail reduction.
+            if need>0 and not finish_yards(name,root,need,partial=True):allowed=None
         if read_json(path)['stats']['near_with_kit_triangles']>target:finish_detail(name,root,target,allowed)
     if name=='ep001_nm002' and not m.get('seam_finalization'):
         from a4_seam import finalize as finish_seam

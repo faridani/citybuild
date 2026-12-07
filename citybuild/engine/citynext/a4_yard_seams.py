@@ -132,14 +132,17 @@ def save_indices(path,doc,parts):
     tmp=path.with_suffix(f'.{os.getpid()}.part');tmp.write_bytes(gzip.compress(raw,compresslevel=6,mtime=0));os.replace(tmp,path)
     return len(raw)
 
-def finalize(name,root,required):
+def finalize(name,root,required,partial=False):
+    """Remove `required` yard triangles. With partial, remove what the yards allow and return False when that is less
+    than required (the caller then trims general detail for the rest); otherwise fewer is an error."""
     folder=root/name;path=folder/'terrain.glb.gz';manifest=folder/'manifest.json';m=read_json(manifest)
     doc,parts,r=reduce_mesh(path,required,np.asarray(m['origin_enu_m']))
-    if r['triangles_removed']<required:raise ValueError(f'{name}: only {r["triangles_removed"]} of {required} yard triangles can be removed')
+    if r['triangles_removed']<required and not partial:raise ValueError(f'{name}: only {r["triangles_removed"]} of {required} yard triangles can be removed')
     s=m['stats'];mesh=s['meshes']['terrain'];r.update(script_sha256=sha(Path(__file__)),input_sha256=sha(path),near_before=s['near_triangles'])
     mesh['uncompressed_bytes']=save_indices(path,doc,parts);mesh['bytes']=path.stat().st_size;mesh['triangles']-=r['triangles_removed']
     s['near_triangles']-=r['triangles_removed'];s['near_with_kit_triangles']-=r['triangles_removed'];r['output_sha256']=sha(path)
     m['payload_sha256'][path.name]=r['output_sha256'];m['yard_finalization']=r;write_json(manifest,m,True)
+    return r['triangles_removed']>=required
 
 def upstream(m):
     """Verify the terminal terrain receipt and expose the preceding stage's counts."""
