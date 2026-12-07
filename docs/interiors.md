@@ -1,0 +1,193 @@
+# Interiors: the package contract (proposal)
+
+Status: a proposal to agree before anything is built. It describes what citybuild would write for an explorable
+interior and how a game reads it. The geometry is deterministic and has no AI in it, like everything else in citybuild.
+It comes from OpenStreetMap's indoor mapping where that exists, from measured shells and published facts, and from
+written rules where the map is thin.
+
+## What the data allows
+
+The survey of San Francisco's OpenStreetMap indoor mapping on 7 December 2026 used an Overpass query for indoor
+tags. citybuild's city snapshot does not fetch them. Each element was counted in the smallest building outline that
+holds it.
+
+- 18,267 indoor-related elements:
+  - 4,816 shops and amenities with a level
+  - 3,899 platforms, 3,737 of them street stops outside any building
+  - 1,111 entrances
+  - 939 walls and doors
+  - 550 steps, escalators and lifts
+  - 310 rooms
+  - 54 corridors
+- 34 buildings have rooms or corridors (Simple Indoor Tagging), 14 have five or more, and 221 have two or more mapped
+  levels.
+- The best mapped:
+  - Salesforce Transit Center: 71 rooms, 41 platforms, 326 shops and amenities on levels 0 to 4
+  - the Market Street stations: Powell, Montgomery, Civic Center and Embarcadero, each with 5 to 10 rooms, 8 to 15
+    corridors, 34 to 40 steps, escalators and lifts, and 8 to 10 platforms on levels -3 to 0
+  - the Ferry Building: 57 rooms
+  - the Japan Center malls and the Main Library
+
+So OpenStreetMap carries about fifteen interiors. Most interiors must come from rules, fitted to a known shell.
+
+## Two kinds of interior
+
+1. **Interior packages**, one per building: `<workspace>/interiors/<id>/`. They are for stations, landmarks and
+   anything mapped indoors. A package names its host:
+   - `none`: an interior with no shell above ground, such as a station under a plaza
+   - `landmark`: a landmark package the game already has, such as the Ferry Building
+   - `tile-building`: a generated building
+2. **Ground-floor interiors in generated tiles** (tier b): shops, cafes, lobbies and Victorian ground floors made by
+   the tile generator with the facade they sit behind. They line up with the doors in `entries.json` and the facade
+   kit's bays. They use the same contract, written per tile as `interiors.json.gz` and `interiors.glb.gz`.
+   - **Caveat:** a game whose tiles come from its own copy of the generator gets these only when that copy has the
+     feature, or when it moves its tiles to citybuild's generator.
+
+## Frame and units
+
+The frame is the workspace's: local east-north metres from the city origin, and heights in metres over the vertical
+datum. It is the same as tiles and landmark packages.
+
+- **Meshes:** glTF (gzip), with X east, Y up and Z south, positions relative to the package's `origin_enu_m`, as in
+  landmark packages.
+- **GeoJSON** (`plan.geojson`, `cuts.geojson`) uses global ENU metres, not longitude and latitude, as `cut.geojson`
+  does.
+- **Angles:** degrees counter-clockwise from east (`heading_degrees_enu`, as landmark packages).
+
+## The package
+
+| File | What |
+|---|---|
+| `interior.json` | the manifest: identity, host, levels, entries, rules used, validation, sources, files with SHA-256 |
+| `lod0.glb.gz` | full interior: floors, walls, ceilings, stairs, fittings, light fittings, signs without lettering |
+| `lod1.glb.gz` | the same surfaces without fittings and props; for looking in through doors and glass |
+| `collision.glb.gz` | walls, floors and fittings as closed solids |
+| `walkable.glb.gz` | the surfaces the cat may stand on: floors, treads, escalator inclines, platform tops |
+| `plan.geojson` | spaces, walls, openings, connectors and entries per level, as polygons and lines with their sources |
+| `cuts.geojson` | `ground_opening` where the interior meets the ground surface (stair wells, lift shafts); `host_opening` where a host shell needs a door opened |
+| `instances.json.gz` | props by reference to a library: benches, fare gates, shelves, planters, pews |
+| `preview/` | review renders and a plan sheet per level |
+
+An interior with host `none` cuts the ground only at its `ground_opening`s. A station under a plaza leaves the plaza
+whole apart from its stairs: this is the opposite of a landmark's reservation.
+
+## interior.json
+
+```json
+{
+  "schema": "citybuild-interior/1",
+  "id": "powell-street-station-interior",
+  "name": "Powell Street Station",
+  "osm": "way/160331904",
+  "host": {"kind": "none"},
+  "origin_enu_m": [2240.0, 3290.0, 0.0],
+  "levels": [
+    {"index": -1, "name": "concourse", "floor_m": -14.0, "ceiling_m": -9.5, "source": "OSM level -1; depth: published figure or rule"},
+    {"index": -2, "name": "Muni platform", "floor_m": -20.0, "ceiling_m": -15.5, "source": "OSM level -2"},
+    {"index": -3, "name": "BART platform", "floor_m": -26.0, "ceiling_m": -21.5, "source": "OSM level -3"}
+  ],
+  "entries": [
+    {"id": "hallidie-plaza", "kind": "street_stair", "level": -1,
+     "outdoor_anchor_enu_m": [2201.4, 3255.0, -8.3], "inside_enu_m": [2206.0, 3262.1, -14.0],
+     "facing_degrees_enu": 57.0, "clear_width_m": 3.6, "clear_height_m": 2.4,
+     "opening": "cuts.geojson#hallidie-plaza", "source": "OSM railway=subway_entrance node/...; steps way/..."}
+  ],
+  "rules": {"wall_m": 0.30, "partition_m": 0.12, "door_clear_width_m": 0.91, "door_clear_height_m": 2.13,
+            "stair_riser_m": 0.170, "stair_tread_m": 0.300, "handrail_m": 0.90, "guard_m": 1.07,
+            "escalator_incline_degrees": 30, "platform_edge_strip_m": 0.61},
+  "validation": {"cat": {"radius_m": 0.15, "step_m": 0.22, "walkable_degrees": 44, "clearance_m": 0.30},
+                 "reachable_spaces": "34/34", "stairs_ok": true, "closed": true, "outside_host": 0},
+  "lod": {"lod0_within_m": 60, "lod1_within_m": 150},
+  "sources": [{"what": "indoor mapping", "url": "https://www.openstreetmap.org/", "licence": "ODbL 1.0"}],
+  "files": {"lod0.glb.gz": {"triangles": 0, "sha256": "..."}}
+}
+```
+
+The numbers above are placeholders that show the shape, not measurements.
+
+### Entries
+
+An entry is where the interior meets the outside: a street stair, a door, a lift.
+
+- It carries the outdoor anchor (on the ground or the host's threshold) and the first point inside.
+- It carries the facing: the direction walked going in.
+- It carries the clear opening's width and height. The game uses these to place a portal (an enter and exit volume
+  and a light transition) and, with a landmark host, to open the host's door.
+- Its opening polygon is in `cuts.geojson`.
+
+### Levels and spaces
+
+Levels come from OSM `level` and `repeat_on`. Floor heights come from:
+- the measured or mapped storeys of the host, above ground
+- published figures for stations where they exist, else a rule (about 6 m per level), below ground
+
+Spaces are OSM rooms, corridors and areas per level. Without them, spaces are rule-made: a nave and aisles on a
+church's bays, galleries in a glasshouse's wings, a hall behind a storefront. Each space records its kind, floor,
+ceiling and source.
+
+### Walls and openings
+
+- The union of the spaces on a level is its floor, and that union's outline is the perimeter wall.
+- Edges two spaces share become partitions.
+- Mapped door nodes become openings.
+- Where the map gives none, each room gets one door on its longest edge shared with a corridor or hall.
+- A reachability check from the entries adds openings until every space connects.
+
+### Connectors
+
+Stairs, escalators, lifts and ramps join levels. Each has a centre line, a width and the levels it joins.
+
+| Connector | Rise | Run | Collision |
+|---|---|---|---|
+| Public stairs | 0.170 m | 0.300 m | steps |
+| Domestic stairs (a Victorian hall) | 0.170 m (really 0.18 to 0.19 m) | 0.250 m | steps |
+| Escalators | 30 degrees | | an inclined walkable surface; visible steps with 0.20 m risers, no collision |
+| Lifts | | | a shaft with a car at the lower level; a door per level; the game moves the car |
+
+The domestic riser is kept inside the game's stair check (riser at most 0.175 m, tread at least 0.20 m), and the
+receipt says so. Lifts are walkable at each landing.
+
+### Light and signs
+
+- **Light anchors:** ceiling lines (strip lights, skylights), pendants and lamp points, with a colour temperature hint.
+- **Signs:** panels with no lettering and no brand. Shop names from OpenStreetMap never enter a package. A shop is a
+  room of its category with generic fittings.
+
+## Validation
+
+Each package records its results, and a package that fails is not installed.
+
+- **Reachability for the cat:** a capsule of radius 0.15 m, steps up to 0.22 m, slopes up to 44 degrees, and 0.30 m of
+  clear height. It must reach every space from every entry over the walkable surfaces. Unreachable spaces are listed.
+- **Stairs** within the game's check; escalator inclines at most 30 degrees.
+- **Closure:** no gap wider than the capsule into a wall cavity or the space between floors.
+- **Placement:**
+  - nothing outside the host's reservation
+  - with host `none`, nothing above the ground surface except the entries
+- **Openings:** doors at least 0.81 m clear and 2.0 m high.
+- **Budgets:** triangles per level of detail, reported. Proposed limits: `lod0` 300,000, `lod1` 60,000,
+  `collision` 40,000.
+- **No lettering and no brands.**
+
+## Commands (planned)
+
+```bash
+citybuild -w sf interior --survey                          # indoor mapping per building (Overpass, one request at a time)
+citybuild -w sf interior --osm way/160331904 --render      # one interior package, host from the data
+citybuild -w sf interior --osm way/558731934 --host landmark:ferry-building
+```
+
+## Pilot
+
+The pilot is five interiors, judged by the owner before anything scales.
+
+| Interior | From data | From rules |
+|---|---|---|
+| Powell Street Station (host none) | rooms, corridors and platforms on levels -3 to -1, 37 steps, escalators and lifts, entrances | depths, ceilings, columns, fare-gate lines, platform edges, tracks from the railway ways |
+| Ferry Building (host landmark) | 57 rooms (stalls) and 28 walls and doors on levels 0 and 1 | the nave and skylight, the arcade, fitted to the landmark shell |
+| Conservatory of Flowers (host landmark) | one entrance | the dome gallery and wings, beds, paths and the pond, fitted to the shell; seen through glass, so `lod1` matters from outside |
+| A church (host landmark) | none | nave, aisles, crossing, apse, pews, altar and choir loft on the shell's bays |
+| Ghirardelli Square (hosts tile buildings or landmarks) | 1 to 4 level-tagged shops per building | plaza-level shop and restaurant rooms behind the plaza doors |
+
+After the pilot comes tier (a): the roughly fifteen buildings with five or more mapped rooms or corridors. Then tier
+(b), the rule-made ground floors in generated tiles.

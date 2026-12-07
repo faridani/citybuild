@@ -268,6 +268,12 @@ citybuild -w yosemite region-render --around 37.7383,-119.5856,6000
 Capitan as landforms from 1 m lidar, OpenStreetMap extracts), and its sources are in
 [docs/data-sources.md](docs/data-sources.md).
 
+### Interiors (proposal)
+
+[docs/interiors.md](docs/interiors.md) proposes explorable interiors: an interior package per building (stations,
+landmarks, anything mapped indoors in OpenStreetMap) and rule-made ground floors in generated tiles, with entries a
+game can turn into doorways and a reachability check at a small animal's scale. Nothing of it is built yet.
+
 ## Limits
 
 - Generated, not surveyed: facades are rule-based interpretations of year, use, storeys and size; ornament,
