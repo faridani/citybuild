@@ -39,7 +39,8 @@ for e in els:
     notable=NOTABLE and not hits and g.area>=150 and any(k in t for k in ('wikidata','historic','tourism'))
     why=['massing'] if massing else ['notable'] if notable else reasons(t,g.area) if INTERESTING and not hits else []
     if not why:continue
-    name=str(t.get('name','')).strip();pid=(slug(name) if name else e['key'].replace('/','-'))+'-osm'
+    # A name with no Latin letters or digits (三藩市以琳教會) slugs to nothing: fall back to the OSM key, never an id like '-osm'.
+    name=str(t.get('name','')).strip();pid=(slug(name) or e['key'].replace('/','-'))+'-osm'
     if pid in used:pid=pid[:-4]+'-'+e['key'].split('/')[1]+'-osm'
     used.add(pid)
     rows.append({'key':e['key'],'id':pid,'name':name or None,'parts':len(hits),'area_m2':round(g.area,1),'centre_enu_m':[round(c.x,1),round(c.y,1)],'why':why})
