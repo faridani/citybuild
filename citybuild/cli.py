@@ -212,6 +212,56 @@ def cmd_lidar(a):
     res = run_many(jobs, ctx.env(), a.workers, 'lidar roofs', retries=a.retries)
     if any(res.values()):
         print('Some tiles failed (a tile without buildings in the source data has nothing to measure).')
+    if getattr(a, 'ground', False):
+        ctx.step('lidar-ground', python(CITYNEXT / 'lidar_ground.py'))
+        print('The elevation grid now carries the survey\'s open ground; tiles regenerate on the next `generate --resume`.')
+
+
+def cmd_aerial(a):
+    ctx = Context(a)
+    if not ctx.cfg.get('sources', {}).get('aerial', {}).get('service'):
+        raise SystemExit('No aerial source in the city config (sources.aerial.service).')
+    jobs = [(t, python(CITYNEXT / 'aerial.py', '--tile', t, *(['--res', a.res] if a.res else [])), ctx.logs / 'aerial' / f'{t}.log') for t in ctx.tiles()
+            if a.force or not (ctx.path('city') / 'Data' / 'Aerial' / f'{t}.json.gz').exists()]
+    run_many(jobs, ctx.env(), a.workers, 'aerial roof colours', retries=a.retries)
+
+
+def cmd_overture(a):
+    ctx = Context(a)
+    ctx.step('overture', python(CITYNEXT / 'overture.py', *(['--release', a.release] if a.release else [])))
+    print('Run `citybuild prepare` to merge the places and footprints into the tiles.')
+
+
+def cmd_quality(a):
+    ctx = Context(a)
+    out = ctx.ws / 'reports' / 'quality'
+    jobs = [(t, python(CITYNEXT / 'f6_lidar.py', '--tile', t, '--depth', a.depth, '--out', out / f'{t}.json'), ctx.logs / 'quality' / f'{t}.log')
+            for t in ctx.tiles() if (ctx.path('city') / t / 'manifest.json').exists()]
+    run_many(jobs, ctx.env(), a.workers, 'quality', retries=a.retries)
+    ctx.step('quality-report', python(CITYNEXT / 'quality.py', out))
+    print(f"Report: {ctx.ws / 'reports' / 'quality.md'} (and quality.json, quality-map.png)")
+
+
+def cmd_structure(a):
+    ctx = Context(a)
+    env = ctx.env(device=a.device, threads=a.threads, samples=a.samples)
+    if a.render:
+        ctx.blender()
+    extra = ['--render'] if a.render else []
+    if a.kind == 'bridge':
+        cmd = python(OPENBUILD / 'structures.py', 'bridge', a.name, *(['--deck'] if a.deck else []), *(['--wikidata', a.wikidata] if a.wikidata else []), *extra)
+    else:
+        if not a.at:
+            raise SystemExit('A tower needs --at LAT,LON')
+        cmd = python(OPENBUILD / 'structures.py', 'tower', '--at', a.at, '--name', a.name, '--legs', a.legs, *(['--wikidata', a.wikidata] if a.wikidata else []), *extra)
+    ctx.step('structure-' + a.kind, cmd, env)
+
+
+def cmd_import_cityjson(a):
+    ctx = Context(a)
+    ctx.step('import-cityjson', python(OPENBUILD / 'cityjson.py', Path(a.file).resolve(), '--id', a.id, *(['--name', a.name] if a.name else []),
+                                       *(['--objects', a.objects] if a.objects else []), *(['--crs', a.crs] if a.crs else []),
+                                       '--licence', a.licence, '--source-url', a.source_url))
 
 
 def _manifests(city):
@@ -366,17 +416,19 @@ def cmd_openbuild(a):
         targets = [(None, n) for n in a.name]
     else:
         cand = out / 'candidates.txt'
-        ctx.step('openbuild-candidates', python(OPENBUILD / 'candidates.py', cand), env)
+        ctx.step('openbuild-candidates', python(OPENBUILD / 'candidates.py', cand, *(['--notable'] if a.notable else [])), env)
         lines = [ln.split() for ln in cand.read_text().splitlines() if ln.strip()]
         targets = [(k, pid) for k, pid, _ in lines][: a.limit or None]
     jobs = []
+    opts = [*(['--render'] if a.render else []), '--lidar', a.lidar, '--lidar-depth', a.lidar_depth, *(['--no-wikidata'] if a.no_wikidata else []),
+            *(['--no-aerial'] if a.no_aerial else [])]
     for key, value in targets:
         if key:
             pid = value or key.replace('/', '-') + '-osm'
-            cmd = python(OPENBUILD / 'openbuild.py', '--osm', key, '--id', pid, '--out', out / pid, *(['--render'] if a.render else []))
+            cmd = python(OPENBUILD / 'openbuild.py', '--osm', key, '--id', pid, '--out', out / pid, *opts)
         else:
             pid = value.lower().replace(' ', '-') + '-osm'
-            cmd = python(OPENBUILD / 'openbuild.py', '--name', value, '--out', out / pid, *(['--render'] if a.render else []))
+            cmd = python(OPENBUILD / 'openbuild.py', '--name', value, '--out', out / pid, *opts)
         if not a.force and (out / pid / ('preview/sheet.jpg' if a.render else 'landmark.json')).exists():
             continue
         jobs.append((pid, cmd, ctx.logs / 'openbuild' / f'{pid}.log'))
@@ -406,6 +458,8 @@ def cmd_run(a):
         cmd_library(argparse.Namespace(**{**vars(a), 'blender_assets': False}))
     if not a.no_lidar:
         cmd_lidar(argparse.Namespace(**{**vars(a), 'workers': a.lidar_workers, 'depth': 8, 'force': False}))
+    if ctx.cfg.get('sources', {}).get('aerial', {}).get('service') and not a.no_aerial:
+        cmd_aerial(argparse.Namespace(**{**vars(a), 'workers': min(6, a.lidar_workers), 'res': None, 'force': False}))
     cmd_generate(argparse.Namespace(**{**vars(a), 'resume': True}))
     if not a.no_render and C.find_blender(a.blender, ctx.cfg):
         cmd_render(a)
@@ -488,7 +542,37 @@ def parser():
     s.add_argument('--depth', type=int, default=8, help='EPT octree depth (8 is about 4 points per m2)')
     s.add_argument('--retries', type=int, default=1, help='run failed tiles again this many times (default %(default)s)')
     s.add_argument('--force', action='store_true')
+    s.add_argument('--ground', action='store_true', help="afterwards merge the survey's open ground into the elevation grid")
     s.set_defaults(func=cmd_lidar)
+
+    s = sub.add_parser('aerial', help='roof colours from public-domain aerial orthoimagery (colours only, no image pixels)')
+    add_tiles(s)
+    s.add_argument('--workers', type=int, default=6, help='tiles at once (network bound; default %(default)s)')
+    s.add_argument('--res', type=float, help='metres per pixel (default sources.aerial.res_m or 0.5)')
+    s.add_argument('--retries', type=int, default=1); s.add_argument('--force', action='store_true')
+    s.set_defaults(func=cmd_aerial)
+
+    s = sub.add_parser('overture', help='Overture Maps place categories and extra footprints (needs: pip install duckdb)')
+    s.add_argument('--release', help='Overture release (default: the latest)')
+    s.set_defaults(func=cmd_overture)
+
+    s = sub.add_parser('quality', help='compare generated tiles with the lidar survey (reports/quality.md, .json, -map.png)')
+    add_tiles(s)
+    s.add_argument('--workers', type=int, default=max(1, CPUS // 2)); s.add_argument('--depth', type=int, default=8); s.add_argument('--retries', type=int, default=0)
+    s.set_defaults(func=cmd_quality)
+
+    s = sub.add_parser('structure', help='generic generators: a suspension bridge (by OSM name) or a lattice tower (at a point)')
+    s.add_argument('kind', choices=['bridge', 'tower'])
+    s.add_argument('name', help='bridge: its OSM name; tower: a name for the package')
+    s.add_argument('--deck', action='store_true', help='bridge: include the deck and cut the generated road out')
+    s.add_argument('--at', help='tower: latitude,longitude'); s.add_argument('--legs', type=int, default=3); s.add_argument('--wikidata', help='tower: Wikidata item')
+    s.add_argument('--render', action='store_true'); s.add_argument('--device', default='CPU'); s.add_argument('--threads', type=int, default=0); s.add_argument('--samples', type=int, default=24)
+    s.set_defaults(func=cmd_structure)
+
+    s = sub.add_parser('import-cityjson', help='import an open CityJSON (LOD1-2) model as a landmark package')
+    s.add_argument('file'); s.add_argument('--id', required=True); s.add_argument('--name'); s.add_argument('--objects'); s.add_argument('--crs')
+    s.add_argument('--licence', required=True, help="the model's licence, recorded in the package"); s.add_argument('--source-url', default='')
+    s.set_defaults(func=cmd_import_cityjson)
 
     s = sub.add_parser('generate', help='generate tile packages (glTF meshes, instances, road graph)')
     add_tiles(s)
@@ -529,6 +613,10 @@ def parser():
     s.add_argument('--workers', type=int, default=max(1, CPUS // 4))
     s.add_argument('--device', default='CPU'); s.add_argument('--threads', type=int, default=4); s.add_argument('--samples', type=int, default=24)
     s.add_argument('--force', action='store_true')
+    s.add_argument('--notable', action='store_true', help='with no target: also single outlines OSM marks as notable (wikidata, historic, tourism)')
+    s.add_argument('--lidar', choices=['prefer', 'fill', 'off'], default='prefer', help='measured heights, roofs and levels from the lidar survey')
+    s.add_argument('--lidar-depth', type=int, default=10)
+    s.add_argument('--no-wikidata', action='store_true'); s.add_argument('--no-aerial', action='store_true')
     s.set_defaults(func=cmd_openbuild)
 
     s = sub.add_parser('overview', help='plan-view maps of the prepared data (hillshade, roads, building heights)'); s.set_defaults(func=cmd_overview)
@@ -537,7 +625,7 @@ def parser():
     add_tiles(s); add_render(s, 1, 0, 48, 1600)
     s.add_argument('--workers', type=int, default=CPUS, help='generation workers (default %(default)s)')
     s.add_argument('--lidar-workers', type=int, default=min(12, CPUS))
-    s.add_argument('--no-lidar', action='store_true'); s.add_argument('--no-render', action='store_true')
+    s.add_argument('--no-lidar', action='store_true'); s.add_argument('--no-render', action='store_true'); s.add_argument('--no-aerial', action='store_true')
     s.add_argument('--retries', type=int, default=1); s.add_argument('--force', action='store_true'); s.add_argument('--no-settle', action='store_true')
     s.add_argument('--refetch', action='store_true')
     s.set_defaults(func=cmd_run)

@@ -58,7 +58,7 @@ class Adapter:
     from a3_landmarks import Cuts
     self.cuts=Cuts(core);layers,self.cut_exclusions=self.cuts.filter_layers(data['layers']);self.tile=data['id'] if 'id' in data else tile_id(*data['ij']);return layers
  def prepare(self,roads,layers,core,mesh):
-    roads.a3_buildings=layers.get('buildings',[]);roads.set_buildings(layers);self.assemblies=Assemblies(core.difference(self.cuts.area),mesh,roads);from a2_architecture import lidar_roofs;self.assemblies.lidar=lidar_roofs(self.tile);pois=[shape(f['geometry']).representative_point() for f in layers.get('pois',[]) if f.get('geometry')];self.assemblies.poi_tree=STRtree(pois) if pois else None;self.initial_digest=digest()
+    roads.a3_buildings=layers.get('buildings',[]);roads.a3_pois=layers.get('pois',[]);roads.set_buildings(layers);self.assemblies=Assemblies(core.difference(self.cuts.area),mesh,roads);from a2_architecture import lidar_roofs,aerial_roofs;self.assemblies.lidar=lidar_roofs(self.tile);self.assemblies.aerial=aerial_roofs(self.tile);pois=[shape(f['geometry']).representative_point() for f in layers.get('pois',[]) if f.get('geometry')];self.assemblies.poi_tree=STRtree(pois) if pois else None;self.initial_digest=digest()
  def cut_meshes(self,roles,far):
     from a3_landmarks import trim_mesh
     for key,mesh in roles.items():trim_mesh(mesh,self.cuts.terrain if key=='terrain' else self.cuts.area)

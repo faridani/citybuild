@@ -21,6 +21,7 @@ cam=bpy.data.objects.new('cam',bpy.data.cameras.new('cam'));sc.collection.object
 def shot(name,eye,target,lens=35):
     cam.location=eye;cam.data.lens=lens;cam.rotation_euler=(Vector(target)-Vector(eye)).to_track_quat('-Z','Y').to_euler();sc.render.filepath=str(out/(name+'.png'));bpy.ops.render.render(write_still=True)
 r=max(hi.x-lo.x,hi.y-lo.y)/2;radius=max((hi-lo).length/2,8.)
+cam.data.clip_start=.1;cam.data.clip_end=max(1000.,radius*25)   # bridges and towers reach far past the default 100 m
 # Aerials fit the bounding sphere in the 35 mm lens's vertical field (32.6 degrees at 16:9).
 for name,az,el in (('aerial-sw',225,24),('aerial-ne',45,18)):
     d=radius/math.sin(math.radians(16.3))*1.08;a=math.radians(az);e=math.radians(el);shot(name,centre+Vector((math.sin(a)*math.cos(e),math.cos(a)*math.cos(e),math.sin(e)))*d,centre)

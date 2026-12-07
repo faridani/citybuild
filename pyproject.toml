@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "citybuild"
-version = "0.1.0"
+version = "0.2.0"
 description = "Build 3D city models (terrain, roads, buildings, parks, street furniture) from open data, by code alone."
 readme = "README.md"
 license = "MIT"

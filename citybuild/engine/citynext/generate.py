@@ -2,7 +2,7 @@
 import argparse, collections, math, random, time
 import numpy as np
 import shapely
-from shapely.geometry import Point, Polygon, LineString, box, shape
+from shapely.geometry import Point, Polygon, LineString, box, shape, mapping
 from shapely.ops import unary_union
 from common import *
 from height import Height
@@ -56,7 +56,30 @@ def street_furniture(place,out,layers,roads,core):
         r=near[0];s=r['line'].project(Point(j));sign=1 if s<r['line'].length/2 else -1;s=min(max(s+sign*(r['width']/2+3.5),.5),r['line'].length-.5);c,d,n=frame(r['line'],s)
         side=1 if seed(f'callbox-side/{node}')%2 else -1;put(f'callbox/{node}','fire_alarm_callbox',c+n*side*(r['width']/2+.6),math.degrees(math.atan2(d[1],d[0]))+(90 if side>0 else -90))
 
-def instances_for(layers,roads,height,core,building_union,land,wiremesh):
+def unmapped_structures(name):
+    """Opt-in (sources.lidar.add_unmapped): raised, level, single-return areas the lidar finds where no footprint is
+    mapped (f6_lidar.py structures), as buildings of their measured height. Off by default: parking decks, canopies
+    and large vehicles can pass the test too."""
+    if not CONFIG.get('sources',{}).get('lidar',{}).get('add_unmapped'):return []
+    path=NEXT/'Data/Lidar'/(name+'.json.gz')
+    if not path.exists():return []
+    out=[]
+    for k,s in enumerate(read_json(path).get('structures',[])):
+        g=Polygon(s['ring']);r=g.minimum_rotated_rectangle;g=r if g.area>=.75*r.area else g.simplify(1.)
+        if g.is_empty or not g.is_valid:continue
+        out.append({'id':f'lidar/structure/{name}/{k}','geometry':mapping(g),'properties':{'attribute_source':'USGS 3DEP lidar (no mapped footprint)','footprint_area_m2':round(g.area,1),
+                    'height_m':s['height_m'],'height_source':'USGS 3DEP lidar median height','name':None,'storeys':None,'tags':{'building':'yes'},'use':'yes','year_built':None}})
+    return out
+
+def lidar_crowns(name):
+    """Tree crowns measured from the USGS 3DEP lidar (f6_lidar.py --write-roofs): [east, north, height, crown radius,
+    ground] per tree, or None when the tile has no lidar file (then parks keep procedural planting)."""
+    path=NEXT/'Data/Lidar'/(name+'.json.gz')
+    if not path.exists():return None
+    doc=read_json(path)
+    return doc.get('trees') if 'trees' in doc else None
+
+def instances_for(layers,roads,height,core,building_union,land,wiremesh,crowns=None):
     out=[];issues=[];road_clear=roads.outer.buffer(3);building_clear=building_union.buffer(3);shapely.prepare(building_union);shapely.prepare(road_clear);shapely.prepare(building_clear)
     def place(ident,asset,pt,yaw=0,scale=(1,1,1),source='procedural',extra=None):
         margin=8 if asset.startswith('tree') else 3 if asset=='car' else 1
@@ -66,15 +89,32 @@ def instances_for(layers,roads,height,core,building_union,land,wiremesh):
             direction=np.array([math.cos(math.radians(yaw)),math.sin(math.radians(yaw))]);a=np.array(pt)-direction*1.5;b=np.array(pt)+direction*1.5;record['pitch_degrees_enu']=round(math.degrees(math.atan2(float(roads.pavement_z(*b)-roads.pavement_z(*a)),3)),3)
         if extra:record.update(extra)
         out.append(record)
+    crowns=np.asarray(crowns,float).reshape(-1,5) if crowns else np.zeros((0,5));used=np.zeros(len(crowns),bool)
+    from scipy.spatial import cKDTree
+    ctree=cKDTree(crowns[:,:2]) if len(crowns) else None
     for f in layers.get('trees',[]):
         pt=shape(f['geometry']);p=f['properties'];species=p.get('species','unknown').lower()
         asset='tree_palm' if any(k in species for k in ['phoenix','washingtonia','palm']) else 'tree_conifer' if any(k in species for k in ['pinus','cupressus','sequoia','pine','cypress']) else 'tree_broadleaf'
-        dbh=number(p.get('mapdbh')) or number(p.get('dbhrange'));h=float(np.clip(4+(dbh or 12)*.28,4,18));rng=random.Random(seed(f['id']))
-        place(f['id'],asset,(pt.x,pt.y),rng.uniform(0,360),(h/8,h/8,h/8),'DataSF street tree inventory',{'species':p.get('species'),'dbh_record':p.get('mapdbh') or p.get('dbhrange'),'height_source':'allometric visual estimate, not measured height'})
+        dbh=number(p.get('mapdbh')) or number(p.get('dbhrange'));h=float(np.clip(4+(dbh or 12)*.28,4,18));rng=random.Random(seed(f['id']));hs='allometric visual estimate, not measured height'
+        if ctree is not None:
+            # A measured crown within 2.5 m gives the mapped tree its real height.
+            dist,k=ctree.query((pt.x,pt.y))
+            if dist<=2.5:
+                used[k]=True
+                if 3<=crowns[k,2]<=40:h=float(crowns[k,2]);hs='USGS 3DEP lidar crown top'
+        place(f['id'],asset,(pt.x,pt.y),rng.uniform(0,360),(h/8,h/8,h/8),'DataSF street tree inventory',{'species':p.get('species'),'dbh_record':p.get('mapdbh') or p.get('dbhrange'),'height_source':hs})
+    if ctree is not None:
+        # Trees nobody mapped (yards, parks, slopes): every measured crown at least 3 m from a mapped tree.
+        mapped=np.array([shape(f['geometry']).coords[0][:2] for f in layers.get('trees',[])]).reshape(-1,2);mtree=cKDTree(mapped) if len(mapped) else None
+        for k,(x,y,hh,r,gz) in enumerate(crowns):
+            if used[k] or hh<4 or r<1.2 or (mtree is not None and mtree.query((x,y))[0]<3):continue
+            asset='tree_conifer' if r<.2*hh else 'tree_broadleaf';rng=random.Random(seed(f'lidar-tree/{x:.1f}/{y:.1f}'));hh=float(min(hh,40))
+            place(f'lidar/tree/{x:.1f}/{y:.1f}',asset,(float(x),float(y)),rng.uniform(0,360),(hh/8,hh/8,hh/8),'USGS 3DEP lidar crown (canopy height model)',{'height_source':'USGS 3DEP lidar crown top','crown_radius_m':float(r)})
     for f in layers.get('landcover',[]):
         t=f['properties']['tags'];g=shape(f['geometry']).intersection(core).intersection(land)
         woods=t.get('natural') in ['wood','scrub'] or t.get('landuse')=='forest';park=t.get('leisure') in ['park','garden']
         if not (woods or park) or not list(polys(g)):continue
+        if ctree is not None:continue   # measured crowns already stand in parks and woods
         spacing=13 if woods else 28;rng=random.Random(seed(f['id']));minx,miny,maxx,maxy=g.bounds
         for yy in np.arange(math.floor(miny/spacing)*spacing,maxy,spacing):
           for xx in np.arange(math.floor(minx/spacing)*spacing,maxx,spacing):
@@ -154,7 +194,7 @@ def instances_for(layers,roads,height,core,building_union,land,wiremesh):
 
 def generate(name,output_root=None,adapter=None):
     started=time.time();data=read_json(DATA/'Tiles'/(name+'.json.gz'));i,j=data['ij'];bounds=data['bounds_m'];core=box(*bounds);clip=core.difference(PROTECTED);origin=(i*TILE,j*TILE,0);folder=output_path(Path(output_root or LEGACY_TILES)/name);folder.mkdir(parents=True,exist_ok=True)
-    folder=output_path(folder);height=Height();layers=adapter.inputs(data,core) if adapter and hasattr(adapter,'inputs') else data['layers'];coverage=read_json(DATA/'coverage.geojson');land=shape(coverage['features'][0]['geometry']);domain=shape(coverage['features'][1]['geometry']);landcore=land.intersection(clip)
+    folder=output_path(folder);height=Height();layers=adapter.inputs(data,core) if adapter and hasattr(adapter,'inputs') else data['layers'];layers={**layers,'buildings':layers.get('buildings',[])+unmapped_structures(name)};coverage=read_json(DATA/'coverage.geojson');land=shape(coverage['features'][0]['geometry']);domain=shape(coverage['features'][1]['geometry']);landcore=land.intersection(clip)
     roles={r:Mesh(r,bounds,origin,True) for r in ['terrain','transport','markings','architecture','shore','wires']};far=Mesh('far',bounds,origin,True)
     roads=(adapter.road_type if adapter else Roads)(layers.get('roads',[]),height,layers.get('landmarks',[]),layers.get('controls',[]));architectures=[];issues=[];instances=[]
     if adapter:adapter.prepare(roads,layers,clip,roles['architecture'])
@@ -247,7 +287,7 @@ def generate(name,output_root=None,adapter=None):
                     fence_seen.add(key);length=Point(a).distance(Point(b));n=max(1,math.ceil(length/1.8));p=np.linspace(a,b,n+1)
                     for aa,bb in zip(p,p[1:]):
                         bb=aa+(bb-aa)*.985;za=float(height(*aa));zb=float(height(*bb));d=bb-aa;normal=np.array([-d[1],d[0]])/max(np.linalg.norm(d),1e-9)*.025;panel=Polygon([aa-normal,bb-normal,bb+normal,aa+normal]);roles['architecture'].prism(panel,min(za,zb),max(za,zb)+1.5,'wood');roles['architecture'].bar([*aa,za],[*aa,za+1.6],.065,'wood',4)
-        placed,extra=instances_for(layers,roads,height,core,building_union,land,roles['wires']);instances+=(adapter.place(placed,roads,building_union,clip) if adapter else placed);issues+=extra
+        placed,extra=instances_for(layers,roads,height,core,building_union,land,roles['wires'],lidar_crowns(name));instances+=(adapter.place(placed,roads,building_union,clip) if adapter else placed);issues+=extra
         if adapter:adapter.engineer(roles['transport'],roads,clip,instances)
         # Mapped piers and sea walls; no guessed landmark structures.
         for f in layers.get('landcover',[]):

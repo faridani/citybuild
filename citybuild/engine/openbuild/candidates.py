@@ -3,14 +3,17 @@ building:part shapes, at least one with its own height, min_height, levels or ro
 OpenBuild package can usefully replace in the generated city; a single outline is better served by the tile generator's
 facade kit. Nearest the city origin first.
 
-    python -B candidates.py <out.txt>     one "<osm key> <package id> <parts>" per line (CITYBUILD_WORKSPACE set)
+    python -B candidates.py <out.txt> [--notable]   one "<osm key> <package id> <parts>" per line (CITYBUILD_WORKSPACE set)
+
+--notable adds buildings mapped as a single outline that OSM marks as notable (a wikidata, historic or tourism tag) and
+that cover at least 150 m2: with the lidar survey (lidarshape.py) OpenBuild measures their levels and roofs.
 
 Also writes <out>.json with the name, part count, area and centre of each. Deterministic; reads only the OSM snapshot
 index that snapshot.py keeps (it is built here once, before any worker starts)."""
 import sys,json,re,math
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-out=Path(sys.argv[1]);out.parent.mkdir(parents=True,exist_ok=True)
+out=Path(sys.argv[1]);out.parent.mkdir(parents=True,exist_ok=True);NOTABLE='--notable' in sys.argv[2:]
 from common import BOUNDS
 import snapshot
 from shapely.geometry import shape
@@ -28,7 +31,9 @@ for e in els:
     g=shape(e['geometry']);c=g.centroid
     if not (BOUNDS[0]<=c.x<=BOUNDS[2] and BOUNDS[1]<=c.y<=BOUNDS[3]):continue
     hits=[parts[keep[i]] for i in tree.query(g.buffer(.5),predicate='contains')]
-    if len(hits)<2 or not any(any(k in h['tags'] for k in OWN) for h in hits):continue
+    massing=len(hits)>=2 and any(any(k in h['tags'] for k in OWN) for h in hits)
+    notable=NOTABLE and not hits and g.area>=150 and any(k in t for k in ('wikidata','historic','tourism'))
+    if not (massing or notable):continue
     name=str(t.get('name','')).strip();pid=(slug(name) if name else e['key'].replace('/','-'))+'-osm'
     if pid in used:pid=pid[:-4]+'-'+e['key'].split('/')[1]+'-osm'
     used.add(pid)

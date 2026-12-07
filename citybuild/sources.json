@@ -7,83 +7,132 @@
       "url": "https://www.openstreetmap.org/ (queries: https://overpass-api.de/api/interpreter)",
       "licence": "ODbL 1.0; attribution: (c) OpenStreetMap contributors",
       "used_for": "streets and their lanes, widths, surfaces and signals; buildings and building:part (3D massing for OpenBuild); parks, landuse, water, coastline; trees, street furniture, transit routes; the county boundary",
-      "cities": ["*"]
+      "cities": [
+        "*"
+      ]
     },
     {
       "name": "USGS 3DEP elevation (3DEPElevation ImageServer)",
       "url": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer",
       "licence": "Public domain (US Government work)",
       "used_for": "the 2 m terrain grid under every road, building and park",
-      "cities": ["*"]
+      "cities": [
+        "*"
+      ]
     },
     {
       "name": "USGS Elevation Point Query Service",
       "url": "https://epqs.nationalmap.gov/v1/json",
       "licence": "Public domain (US Government work)",
       "used_for": "spot heights that the data validation compares with the grid",
-      "cities": ["*"]
+      "cities": [
+        "*"
+      ]
     },
     {
       "name": "USGS 3DEP lidar point cloud, CA_SanFrancisco_1_B23 (Entwine Point Tiles on AWS)",
       "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/",
       "licence": "Public domain (US Government work)",
-      "used_for": "measured roofs: gable or flat, ridge axis, eave and ridge heights, per building (citybuild lidar)",
-      "cities": ["san-francisco"]
+      "used_for": "measured roofs (flat, shed, gable, gambrel, hip, pyramid, mansard, or the measured surface), the levels of stepped buildings, tree crowns, unmapped raised structures, the open-ground terrain option and the quality report (citybuild lidar, quality); landmark heights, roof shapes, dome profiles and fit scores, suspension bridge and lattice tower dimensions (citybuild openbuild, structure)",
+      "cities": [
+        "san-francisco"
+      ]
     },
     {
       "name": "DataSF: Building Footprints (ynuv-fyni)",
       "url": "https://data.sfgov.org/d/ynuv-fyni",
       "licence": "PDDL 1.0",
       "used_for": "footprints with the city's 2010 lidar median and maximum roof heights and ground elevation",
-      "cities": ["san-francisco"]
+      "cities": [
+        "san-francisco"
+      ]
     },
     {
       "name": "DataSF: Assessor Historical Secured Property Tax Rolls (wv5m-vpq2), latest closed roll",
       "url": "https://data.sfgov.org/d/wv5m-vpq2",
       "licence": "PDDL 1.0",
       "used_for": "year built, storeys and use per parcel (building characteristics only; no owner, sale or value fields are requested), which choose a building's architectural style",
-      "cities": ["san-francisco"]
+      "cities": [
+        "san-francisco"
+      ]
     },
     {
       "name": "DataSF: Land Use 2023 (fdfd-xptc)",
       "url": "https://data.sfgov.org/d/fdfd-xptc",
       "licence": "PDDL 1.0",
       "used_for": "residential, retail and industrial use per parcel: shop fronts and facade style",
-      "cities": ["san-francisco"]
+      "cities": [
+        "san-francisco"
+      ]
     },
     {
       "name": "DataSF: Street Tree List (tkzw-k3nq)",
       "url": "https://data.sfgov.org/d/tkzw-k3nq",
       "licence": "PDDL 1.0",
       "used_for": "street trees with species and trunk size",
-      "cities": ["san-francisco"]
+      "cities": [
+        "san-francisco"
+      ]
     },
     {
       "name": "DataSF: Muni routes (9exe-acju) and stops (i28k-bkz6)",
       "url": "https://data.sfgov.org/d/9exe-acju , https://data.sfgov.org/d/i28k-bkz6",
       "licence": "PDDL 1.0",
       "used_for": "transit lines, stops and shelters",
-      "cities": ["san-francisco"]
+      "cities": [
+        "san-francisco"
+      ]
     },
     {
       "name": "Poly Haven (surface textures asphalt_02, white_stucco_02, leafy_grass, grass_ground; model tree_small_02)",
       "url": "https://polyhaven.com (API: https://api.polyhaven.com)",
       "licence": "CC0 1.0",
       "used_for": "render surface detail and one broadleaf instance tree (citybuild assets)",
-      "cities": ["*"]
+      "cities": [
+        "*"
+      ]
     },
     {
-      "name": "Overture Maps Foundation (buildings, places categories)",
-      "url": "https://overturemaps.org/",
-      "licence": "ODbL 1.0 / CDLA Permissive 2.0 depending on theme",
-      "used_for": "not read yet; a natural source of footprints and heights for cities without a civic open-data portal",
-      "cities": []
+      "name": "Overture Maps Foundation (places, buildings) via GeoParquet on its public bucket",
+      "url": "https://overturemaps.org/ (data: s3://overturemaps-us-west-2/release/)",
+      "licence": "places CDLA Permissive 2.0; buildings ODbL 1.0",
+      "used_for": "place categories (never names, brands or contacts) that choose shop signs; footprints from datasets other than OpenStreetMap where no mapped footprint covers them (citybuild overture, then prepare)",
+      "cities": [
+        "*"
+      ]
     },
     {
       "name": "Microsoft Global ML Building Footprints",
       "url": "https://github.com/microsoft/GlobalMLBuildingFootprints",
       "licence": "ODbL 1.0",
-      "used_for": "not read yet; footprints where OpenStreetMap is sparse",
+      "used_for": "footprints where OpenStreetMap is sparse, read through Overture Maps buildings (dataset \"Microsoft ML Buildings\")",
+      "cities": [
+        "*"
+      ]
+    },
+    {
+      "name": "Wikidata",
+      "url": "https://www.wikidata.org/",
+      "licence": "CC0 1.0",
+      "used_for": "facts about landmarks through their OSM wikidata tag: height, floors, architectural style (facade grammar), inception, materials, colour, what it is (citybuild openbuild, structure); facts only, never images or text",
+      "cities": [
+        "*"
+      ]
+    },
+    {
+      "name": "USGS The National Map: NAIP Plus orthoimagery (USGSNAIPPlus ImageServer)",
+      "url": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer",
+      "licence": "Public domain (USGS / USDA NAIP)",
+      "used_for": "one colour per roof: the median of its sunlit, non-foliage pixels, snapped to a muted swatch (citybuild aerial; OpenBuild roof colours); no image pixel goes into a mesh or texture",
+      "cities": [
+        "*"
+      ]
+    },
+    {
+      "name": "Open 3D city models (CityJSON, LOD1-LOD2)",
+      "url": "https://www.cityjson.org/datasets/",
+      "licence": "per dataset (record it with --licence)",
+      "used_for": "surveyed building models imported as landmark packages where a city publishes them openly (citybuild import-cityjson)",
       "cities": []
     }
   ]

@@ -9,7 +9,7 @@ from shapely.geometry import Polygon,LineString,Point,box
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 from mesh import tris,polys,PALETTE
-from m2_geometry import panel
+from m2_geometry import panel,arch
 
 BIG=1e4
 # Segments per full circle and rings per dome by level of detail (0 finest, 3 far / collision).
@@ -148,7 +148,7 @@ def roof(p,g,eave,lod):
     if s=='round':return barrel(g,eave,rh,p,lod)
     if s in ('hipped','mansard'):return hipped(g,eave,rh,p,s=='mansard',lod)
     if s in ('pyramidal','cone'):return pointed(g,eave,rh,p,lod,s=='cone')
-    if s=='dome':return lathe(g,eave,rh,p,lod)
+    if s=='dome':return lathe(g,eave,rh,p,lod,getattr(p,'profile',None))
     if s=='onion':return lathe(g,eave,rh,p,lod,ONION)
     return flat(g,eave,0,p)
 
@@ -172,10 +172,23 @@ def trim_of(wall):
     if not wall.startswith('ob_'):return 'trim'
     col,rough=PALETTE[wall];key=wall.replace('ob_wall_','ob_trim_',1);PALETTE[key]=([round(min(c*1.18+.02,.8),4) for c in col],.84);return key
 
+def lancet(cx,bottom,width,height,segments=8):
+    """A pointed (equilateral) arch opening in (along, up) coordinates."""
+    w=width;spring=bottom+max(height-.866*w,.1);r=w;pts=[(cx-w/2,bottom),(cx+w/2,bottom),(cx+w/2,spring)]
+    pts+=[(cx-w/2+r*math.cos(a),spring+r*math.sin(a)) for a in np.linspace(0,math.pi/3,segments)[1:]]
+    pts+=[(cx+w/2+r*math.cos(a),spring+r*math.sin(a)) for a in np.linspace(2*math.pi/3,math.pi,segments)[1:]]
+    return Polygon(pts)
+
 class Facade:
+    """Walls with openings and the detail of the building's style (OSM building:architecture or Wikidata P149, set on the
+    part as p.style by openbuild.py): classical and Beaux-Arts (rusticated base, pilasters, string courses, window hoods),
+    Gothic (lancets between buttresses), Romanesque and Mission (round arches), Art Deco (piers rising past the
+    parapet, dark spandrels), modern (ribbon windows), or none (the plain punched facade)."""
     def __init__(self,p,lod):
         self.kind=p.facade;self.wall=p.wall;self.trim=trim_of(p.wall);self.storey=max(2.6,p.storey);self.lod=lod
         self.shops=str(p.tags.get('building','')).lower() in ('commercial','retail') or 'shop' in p.tags
+        self.style=getattr(p,'style',None)
+        if self.style=='victorian':self.style='classical'
     def cuboid(self,m,a,d,nrm,x0,x1,z0,z1,out,mat):
         """Box on the wall plane: along d from x0 to x1, z0..z1, standing 'out' metres proud of the wall."""
         P=lambda x,z,o:(*(a+d*x+nrm*o),z);v=[P(x0,z0,0),P(x1,z0,0),P(x1,z1,0),P(x0,z1,0),P(x0,z0,out),P(x1,z0,out),P(x1,z1,out),P(x0,z1,out)]
@@ -190,21 +203,66 @@ class Facade:
                 for k in range(1,n):x=k*L/n;self.cuboid(m,a,d,nrm,x-.04,x+.04,z0,z1,.09,'metal')
                 for z in np.arange(z0+self.storey,z1-.5,self.storey):self.cuboid(m,a,d,nrm,0,L,z-.05,z+.05,.07,'metal')
             return
-        if self.kind!='punched' or self.lod>=2:m.quad([P(0,z0),P(L,z0),P(L,z1),P(0,z1)],self.wall);return
-        levels=max(1,round(H/self.storey));sh=H/levels;pitch=2.7;nb=max(1,int((L-.6)//pitch));margin=(L-nb*pitch)/2
-        ww=min(1.25,pitch*.46);wh=min(sh*.56,2.3);sill=max(.7,sh*.27);holes=[]
+        styled=self.style in ('classical','beaux_arts','gothic','romanesque','art_deco','modern')
+        if self.lod>=2 or (self.kind!='punched' and not styled) or L<2.5:m.quad([P(0,z0),P(L,z0),P(L,z1),P(0,z1)],self.wall);return
+        st=self.style;plain=self.kind!='punched'
+        levels=1 if plain else max(1,round(H/self.storey));sh=H/levels
+        pitch={'gothic':4.2,'romanesque':3.4,'art_deco':2.4,'beaux_arts':3.4,'classical':3.0}.get(st,2.7) if plain or st else 2.7
+        nb=max(1,int((L-.6)//pitch));margin=(L-nb*pitch)/2;holes=[]
         for lv in range(levels):
             zl=z0+lv*sh
             for k in range(nb):
                 x=margin+pitch*(k+.5)
-                if lv==0 and self.shops:holes.append(box(x-pitch*.40,zl+.25,x+pitch*.40,zl+min(sh*.8,3.2)))
+                if plain:
+                    if st=='gothic':holes.append(lancet(x,z0+H*.28,min(1.5,pitch*.42),H*.56))
+                    elif st in ('romanesque','beaux_arts','classical'):holes.append(arch(x,z0+H*(.3 if st=='romanesque' else .22),min(1.8,pitch*.46),H*(.42 if st=='romanesque' else .5),12))
+                    elif st=='art_deco':holes.append(box(x-pitch*.16,z0+H*.12,x+pitch*.16,z0+H*.92))
+                    else:holes.append(box(x-pitch*.25,z0+H*.3,x+pitch*.25,z0+H*.7))
+                    continue
+                if lv==0 and self.shops:holes.append(box(x-pitch*.40,zl+.25,x+pitch*.40,zl+min(sh*.8,3.2)));continue
+                ww=min(1.25,pitch*.46);wh=min(sh*.56,2.3);sill=max(.7,sh*.27)
+                if st=='gothic':holes.append(lancet(x,zl+sill,ww*.85,min(sh*.62,3.)))
+                elif st=='romanesque' or (st=='beaux_arts' and lv==0):holes.append(arch(x,zl+sill*(.5 if lv==0 else 1),ww*(1.25 if lv==0 else 1),wh*(1.25 if lv==0 else 1),10))
+                elif st=='art_deco':holes.append(box(x-ww*.4,zl+sill*.6,x+ww*.4,zl+sh-.35))
+                elif st=='modern':holes.append(box(x-pitch*.5+.08,zl+sill,x+pitch*.5-.08,zl+sill+wh))
                 else:holes.append(box(x-ww/2,zl+sill,x+ww/2,zl+sill+wh))
         if self.lod==0:
             panel(m,a,b,z0,z1,holes,depth=.3,mat=self.wall,reveal=self.trim)
-            for h in holes:hx0,hz0,hx1,hz1=h.bounds;m.quad([P(hx0,hz0,.2),P(hx1,hz0,.2),P(hx1,hz1,.2),P(hx0,hz1,.2)],'glass');self.cuboid(m,a,d,nrm,hx0-.08,hx1+.08,hz0-.12,hz0,.08,self.trim)
+            for h in holes:
+                hx0,hz0,hx1,hz1=h.bounds;m.quad([P(hx0,hz0,.2),P(hx1,hz0,.2),P(hx1,hz1,.2),P(hx0,hz1,.2)],'glass')
+                if st not in ('gothic','romanesque','modern','art_deco'):self.cuboid(m,a,d,nrm,hx0-.08,hx1+.08,hz0-.12,hz0,.08,self.trim)
+                if st in ('classical','beaux_arts') and h.area<6:self.cuboid(m,a,d,nrm,hx0-.16,hx1+.16,hz1+.06,hz1+.24,.12,self.trim)   # window hood
+            self.ornament(m,a,d,nrm,L,z0,z1,levels,sh,nb,pitch,margin)
         else:
             m.quad([P(0,z0),P(L,z0),P(L,z1),P(0,z1)],self.wall)
             for h in holes:hx0,hz0,hx1,hz1=h.bounds;m.quad([P(hx0,hz0,-.03),P(hx1,hz0,-.03),P(hx1,hz1,-.03),P(hx0,hz1,-.03)],'glass')
+            if self.lod==1:self.ornament(m,a,d,nrm,L,z0,z1,levels,sh,nb,pitch,margin,coarse=True)
+    def ornament(self,m,a,d,nrm,L,z0,z1,levels,sh,nb,pitch,margin,coarse=False):
+        """The style's relief: pilasters, buttresses, piers, string courses, rustication."""
+        st=self.style;H=z1-z0;edges=[margin+pitch*k for k in range(nb+1)]
+        if st in ('classical','beaux_arts'):
+            base=z0+(sh if levels>1 else H*.18)
+            if not coarse and base-z0>1.:
+                for z in np.arange(z0+.45,base-.1,.45):self.cuboid(m,a,d,nrm,0,L,z-.035,z+.035,.05,self.trim)   # rustication joints
+            self.cuboid(m,a,d,nrm,0,L,base-.12,base+.12,.14,self.trim)
+            for x in edges:self.cuboid(m,a,d,nrm,x-.24,x+.24,base+.12,z1-.5,.11,self.trim)
+            for lv in range(2,levels):self.cuboid(m,a,d,nrm,0,L,z0+lv*sh-.06,z0+lv*sh+.06,.08,self.trim)
+        elif st=='gothic':
+            for x in edges:
+                self.cuboid(m,a,d,nrm,x-.32,x+.32,z0,z0+H*.62,.62,self.wall);self.cuboid(m,a,d,nrm,x-.26,x+.26,z0+H*.62,z1-.3,.34,self.wall)
+                self.cuboid(m,a,d,nrm,x-.34,x+.34,z0+H*.62-.12,z0+H*.62,.66,self.trim)
+        elif st=='romanesque':
+            for lv in range(1,levels):self.cuboid(m,a,d,nrm,0,L,z0+lv*sh-.08,z0+lv*sh+.08,.1,self.trim)
+            if not coarse:
+                for x in np.arange(.3,L-.2,.6):self.cuboid(m,a,d,nrm,x-.12,x+.12,z1-.55,z1-.32,.12,self.trim)   # corbel table
+        elif st=='art_deco':
+            for x in edges:self.cuboid(m,a,d,nrm,x-.2,x+.2,z0,z1+.9,.26,self.trim)
+            if not coarse and levels>1:
+                for k in range(nb):
+                    x=margin+pitch*(k+.5)
+                    for lv in range(levels-1):zt=z0+lv*sh+sh-.35;self.cuboid(m,a,d,nrm,x-pitch*.2,x+pitch*.2,zt,zt+.35+min(.7,sh*.27)*.6,.02,'metal')
+        elif st=='modern' and levels>1:
+            for lv in range(1,levels):self.cuboid(m,a,d,nrm,0,L,z0+lv*sh-.18,z0+lv*sh+.06,.06,self.trim)
 
 def ring(m,g,out,inside,z0,z1,mat):
     """A band around a footprint (plinth, string course, cornice, parapet): from 'out' outside the wall to
@@ -215,6 +273,10 @@ def ring(m,g,out,inside,z0,z1,mat):
 
 def union_of(shapes):
     shapes=[s for s in shapes if not s.is_empty];return unary_union(shapes) if shapes else None
+
+def on_posts(p):
+    t=p.tags;b=str(t.get('building','')).lower();bp=str(t.get('building:part','')).lower()
+    return b in ('roof','colonnade') or bp in ('roof','column','colonnade','canopy')
 
 def build_part(m,p,lod,mode,ground,others):
     """One part. 'others' are the outline's other parts: walls standing inside or against them, roofs inside a
@@ -247,6 +309,19 @@ def build_part(m,p,lod,mode,ground,others):
             elif wins(q) and q.geometry.contains(in_pt) and q.geometry.boundary.distance(mid)<.05:h=max(h,q.top)
         return h
     detail=mode=='visual' and lod<3;fac=Facade(p,lod) if detail else None;seen_base=seen_eave=False
+    if on_posts(p):
+        # A roof on columns (S3DB building=roof, colonnades, canopies): a slab at the roof, columns down to the ground.
+        slab=max(z0,eave-.7) if p.base<=0 else z0;foot=max(zb,gmin-.3);rr=.32 if lod==0 else .45
+        for q in polys(g):m.shell(q,slab,eave,p.wall)
+        ring_=g.buffer(-.6) if g.buffer(-.6).area>1 else g
+        for q in polys(ring_):
+            q=orient(q,1);ln=q.exterior;n=max(4,int(ln.length//(3.8 if lod==0 else 6)))
+            for k in range(n):
+                c=ln.interpolate(ln.length*k/n);m.tube([(c.x,c.y,foot),(c.x,c.y,slab)],rr,p.wall,10 if lod==0 else 6)
+        for pc,(a_,b_,c_) in r.pieces:m.surface(visible(pc),lambda x,y,a=a_,b=b_,c=c_:a*x+b*y+c,p.roof)
+        for verts,faces in r.faces:m.faces(verts,faces,p.roof)
+        for tt in tris(g):m.faces([(x,y,slab) for x,y in tt],[[2,1,0]],p.wall)
+        return
     for q in polys(g):
         q=orient(q,1)
         for rg in [q.exterior]+list(q.interiors):
@@ -258,10 +333,13 @@ def build_part(m,p,lod,mode,ground,others):
                 low=max(zb,h);floor_=max(z0,gmax,h)
                 if low>=top-.01:continue
                 seen_base|=h<max(z0,gmin)+1;seen_eave|=h<eave-.3
-                drawn=fac is not None and L>=2.5 and eave-floor_>=2.6 and p.facade!='plain'
+                drawn=fac is not None and L>=2.5 and eave-floor_>=2.6 and (p.facade!='plain' or fac.style is not None)
                 if drawn:
                     if low<floor_-.01:m.quad([(*a,low),(*b,low),(*b,floor_),(*a,floor_)],fac.trim)
                     fac.draw(m,a,b,floor_,eave);low=eave
+                elif fac is not None and fac.style=='art_deco' and L<2.5 and eave-floor_>=2.6:
+                    # A round or many-sided Art Deco shaft: a pier on every vertex reads as fluting.
+                    fac.cuboid(m,a,d,np.array([d[1],-d[0]]),0,min(.35,L*.4),floor_,eave+.5,.2,fac.trim)
                 for p0,p1,ta,tb in edge_tops(a,b,r):
                     if max(ta-low,tb-low)<.01:continue
                     m.quad([(*p0,low),(*p1,low),(*p1,max(tb,low)),(*p0,max(ta,low))],p.wall)
@@ -274,7 +352,7 @@ def build_part(m,p,lod,mode,ground,others):
     trim=fac.trim;H=eave-max(z0,gmin);roof_open=over is None or over.intersection(g).area<.95*g.area
     if p.base<=0 and lod<=1 and seen_base:ring(m,g,.08,.05,zb,gmax+.7,trim)
     if H>=3 and p.facade!='curtain' and seen_eave:ring(m,g,.25 if lod<2 else .15,.05,eave-.45,eave,trim)
-    if lod==0 and p.facade=='plain' and H>=9 and seen_eave:
+    if lod==0 and p.facade=='plain' and H>=9 and seen_eave and getattr(fac,'style',None) is None:
         for z in np.arange(max(z0,gmax)+4.5,eave-2.,4.5):ring(m,g,.06,.05,z-.09,z+.09,trim)
     if p.shape=='flat' and H>=5 and g.area>=30 and lod<=2 and roof_open and seen_eave:ring(m,g,0,.3,eave,eave+.8,trim)
 

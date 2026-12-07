@@ -28,6 +28,8 @@ def fingerprint(name,assets=None):
     inputs={'source':sha(DATA/'Tiles'/(name+'.json.gz')),'local_elevation':hashlib.sha256(grid[y0:y1,x0:x1].tobytes()).hexdigest(),'elevation_window':[x0,y0,x1,y1],'coverage':hashed(local_coverage),'legacy':sha(LEGACY_TERRAIN) if PROT>0 and LEGACY_TERRAIN and lo[0]<PROT+40 and hi[0]>-PROT-40 and lo[1]<PROT+40 and hi[1]>-PROT-40 else None,'styles':hashed({f['id']:plan().get(f['id']) for f in buildings}),'landmarks':cuts,'kit_assets':used}
     lidar=NEXT/'Data/Lidar'/(name+'.json.gz')
     if lidar.exists():inputs['lidar_roofs']=sha(lidar)
+    aerial=NEXT/'Data/Aerial'/(name+'.json.gz')
+    if aerial.exists():inputs['aerial_roofs']=sha(aerial)
     return {'schema':'citybuild-tile-cache/3','stages':{k:hashed(v) for k,v in stages.items()},'inputs':inputs,'key':hashed([stages,inputs])}
 def shapely_clip(g,core):
     import shapely
