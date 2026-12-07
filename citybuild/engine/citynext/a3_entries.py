@@ -90,14 +90,33 @@ def finalize(name,root=NEXT):
     from a3_landmarks import Cuts
     register_palette();data=read_json(DATA/'Tiles'/(name+'.json.gz'));layers,_=Cuts(box(*data['bounds_m'])).filter_layers(data['layers']);roads=GradedRoads(layers.get('roads',[]),Height(),layers.get('landmarks',[]),layers.get('controls',[]));roads.set_buildings(layers);blocked=shapely.union_all([shape(f['geometry']) for f in layers.get('buildings',[])]+[roads.surface]);allowed=box(*m['bounds_enu_m']).difference(Cuts(box(*m['bounds_enu_m'])).area).difference(box(-750,-750,750,750));mesh=load_mesh(source,m);updated=copy.deepcopy(original);repairs=[]
     base=load_mesh(root/'.cache/adaptive'/name/key/'architecture.glb.gz',m) if m.get('adaptive_finalization') else None
+    def swap(old,new):
+        # replace() checks the flight against the immutable source before it changes the stone, but may already have
+        # taken the handrails out: restore the mesh when it refuses.
+        saved={k:list(v) for k,v in mesh.parts.items()}
+        try:return replace(mesh,old,new,base)
+        except ValueError as e:
+            mesh.parts.clear();mesh.parts.update(saved);return e
+    from a4_fallbacks import ground_entry,omission
     for i,r in enumerate(original):
         if not unsuitable(r):continue
         revised=solve(r,roads.support_z,blocked,allowed)
+        # A flight the mesh does not hold exactly as recorded (other stone in its box: a neighbour's foundation, a cut) is
+        # kept as generated, and a door whose kit part cannot be told apart keeps its height: feature-local omissions,
+        # never a failed tile.
         if revised is None:
-            from a4_fallbacks import ground_entry,omission
-            kit=read_json(folder/'kit-instances.json.gz');door=ground_entry(r,kit,roads.support_z);write_json(folder/'kit-instances.json.gz',kit)
-            removed=replace(mesh,flight(r,m),Mesh('omitted-entry'),base);updated[i]=None;omission(m,name,'entry_flight',r['building'],'No safe short entry flight','door at grade',door)
-        else:removed=replace(mesh,flight(r,m),flight(revised,m),base);updated[i]=revised
+            removed=swap(flight(r,m),Mesh('omitted-entry'))
+            if isinstance(removed,ValueError):
+                omission(m,name,'entry_flight',r['building'],'No safe short entry flight','flight kept as generated',{'unresolved':str(removed)});continue
+            kit=read_json(folder/'kit-instances.json.gz')
+            try:door=ground_entry(r,kit,roads.support_z);fallback='door at grade';write_json(folder/'kit-instances.json.gz',kit)
+            except ValueError as e:door={'unresolved':str(e)};fallback='flight removed; door kit part not identified, door left at its height'
+            updated[i]=None;omission(m,name,'entry_flight',r['building'],'No safe short entry flight',fallback,door)
+        else:
+            removed=swap(flight(r,m),flight(revised,m))
+            if isinstance(removed,ValueError):
+                omission(m,name,'entry_flight',r['building'],'Entry flight could not be revised','flight kept as generated',{'unresolved':str(removed)});continue
+            updated[i]=revised
         repairs.append({'before':r,'after':revised,'removed_triangles':removed})
     if source==arch:(cache/'architecture.glb.gz').write_bytes(arch.read_bytes())
     previous=m['stats']['meshes']['architecture']['triangles'];stats=mesh.write(arch);write_json(entries,[r for r in updated if r is not None]);delta=stats['triangles']-previous;m['stats']['meshes']['architecture']=stats;m['stats']['near_triangles']+=delta;m['stats']['near_with_kit_triangles']+=delta
