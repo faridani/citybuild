@@ -95,8 +95,12 @@ def finalize(name,root=NEXT):
         revised=solve(r,roads.support_z,blocked,allowed)
         if revised is None:
             from a4_fallbacks import ground_entry,omission
-            kit=read_json(folder/'kit-instances.json.gz');door=ground_entry(r,kit,roads.support_z);write_json(folder/'kit-instances.json.gz',kit)
-            removed=replace(mesh,flight(r,m),Mesh('omitted-entry'),base);updated[i]=None;omission(m,name,'entry_flight',r['building'],'No safe short entry flight','door at grade',door)
+            kit=read_json(folder/'kit-instances.json.gz')
+            # A door whose kit part cannot be told apart (clipped into the mesh at a landmark cut, or not unique) keeps its
+            # height: one feature-local omission, never a failed tile.
+            try:door=ground_entry(r,kit,roads.support_z);fallback='door at grade';write_json(folder/'kit-instances.json.gz',kit)
+            except ValueError as e:door={'unresolved':str(e)};fallback='flight removed; door kit part not identified, door left at its height'
+            removed=replace(mesh,flight(r,m),Mesh('omitted-entry'),base);updated[i]=None;omission(m,name,'entry_flight',r['building'],'No safe short entry flight',fallback,door)
         else:removed=replace(mesh,flight(r,m),flight(revised,m),base);updated[i]=revised
         repairs.append({'before':r,'after':revised,'removed_triangles':removed})
     if source==arch:(cache/'architecture.glb.gz').write_bytes(arch.read_bytes())
