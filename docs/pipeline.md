@@ -46,7 +46,10 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    `sources.lidar.surface_roofs`). Across the tile: tree crowns (canopy height model outside footprints, foliage or rough,
    local maxima in a window that grows with height, crown radius from the cells each top claims) and raised, level,
    single-return areas no footprint covers. Writes `city/Data/Lidar/<tile>.json.gz` (schema 2), which the generator reads
-   and which is part of each tile's cache key. `--ground` then merges the survey's open ground (surface within 0.3 m of
+   and which is part of each tile's cache key. `--heights` (always for configs with `sources.lidar.heights`, cities
+   without a height survey) writes each measured building's height into every tile that holds it and makes the style
+   plan again (`lidar_heights.py`). A config may list several lidar collections; each tile reads the ones whose index
+   nodes at the requested depth cover it. `--ground` then merges the survey's open ground (surface within 0.3 m of
    the ground) into the elevation grid (`lidar_ground.py`; the service grid is kept as `elevation-cm.service.npy`).
 6. **aerial** (`aerial.py`, `aerial_kit.py`): one colour per roof from public-domain orthoimagery (USGS NAIP Plus): the
    median of the roof's sunlit, non-foliage pixels, snapped in CIE Lab to one of 12 muted roof swatches. Writes

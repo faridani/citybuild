@@ -37,14 +37,33 @@ def _merc(lon, lat):
     return R_EARTH * math.radians(lon), R_EARTH * math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
 
 
+def collections(value):
+    """EPT base URLs from a config value: one URL, a list of URLs, or a list of {"url": ...} (a city covered by several
+    survey collections, e.g. one per county). Each ends in '/'."""
+    if not value:
+        return []
+    out = []
+    for item in value if isinstance(value, list) else [value]:
+        url = item['url'] if isinstance(item, dict) else str(item)
+        out.append(url if url.endswith('/') else url + '/')
+    return out
+
+
 class Cloud:
-    """An Entwine Point Tiles source (base URL ending in '/') read into local ENU metres, every node cached."""
+    """Entwine Point Tiles sources (one or several collections) read into local ENU metres, every node cached. With one
+    collection the nodes live in <cache>/ept (the original layout); with several, in <cache>/ept-<collection name>."""
 
     def __init__(self, base, cache, lat, lon, east, north, datum, agent):
-        self.base = base
+        self.bases = collections(base)
+        self.base = self.bases[0] if self.bases else None
         self.cache = cache
         self.lat, self.lon, self.east, self.north, self.datum = lat, lon, east, north, datum
         self.agent = agent
+
+    def folder(self, base):
+        if len(self.bases) == 1:
+            return self.cache / 'ept'
+        return self.cache / ('ept-' + base.rstrip('/').rsplit('/', 1)[-1])
 
     def _enu(self, mx, my):
         lon = np.degrees(mx / R_EARTH)
@@ -69,21 +88,114 @@ class Cloud:
         raise RuntimeError('fetch failed ' + url)
 
     def points(self, box, depth=8):
-        """Points inside box (x0, y0, x1, y1 in local metres) down to octree depth `depth` (None: every level).
-        Returns ({x, y, z, cls, ret, nret}, receipts)."""
-        import laspy
-        folder = self.cache / 'ept'
+        """Points inside box (x0, y0, x1, y1 in local metres) down to octree depth `depth` (None: every level), from
+        every collection whose bounds reach the box. Returns ({x, y, z, cls, ret, nret}, receipts)."""
+        parts, receipts = [], []
+        bases = self.bases
+        if len(bases) > 1:
+            # A collection's bounds are a rectangle, its points are not. From each collection's index alone (no point
+            # data read) take the ground its nodes cover in the box at the requested depth, then read the collection
+            # covering most and add another only where it covers at least a tenth of the box the chosen ones miss.
+            import shapely
+            from shapely.geometry import box as sbox, Polygon
+            x0, y0, x1, y1 = box
+            c = [_merc(self.lon + x / self.east, self.lat + y / self.north) for x in (x0, x1) for y in (y0, y1)]
+            tile = sbox(min(q[0] for q in c), min(q[1] for q in c), max(q[0] for q in c), max(q[1] for q in c))
+            cover = {}
+            for base in bases:
+                boxes = self._node_boxes(base, box, min(depth or 8, 8))
+                cover[base] = shapely.union_all([sbox(*nb) for nb in boxes]).intersection(tile) if boxes else Polygon()
+            chosen, covered = [], Polygon()
+            for base in sorted(bases, key=lambda b: -cover[b].area):
+                gain = cover[base].difference(covered).area
+                if gain > 0 and (not chosen or gain >= .1 * tile.area):
+                    chosen.append(base)
+                    covered = covered.union(cover[base])
+            bases = chosen
+        for base in bases:
+            pts, rec = self._points(base, box, depth)
+            if len(self.bases) > 1:
+                rec = [{**r, 'collection': base} for r in rec]
+            receipts.extend(rec)
+            if pts is not None and len(pts['x']):
+                parts.append(pts)
+        if not parts:
+            return {k: np.zeros(0) for k in ('x', 'y', 'z', 'cls', 'ret', 'nret')}, receipts
+        return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}, receipts
+
+    def _node_boxes(self, base, box, depth):
+        """Web Mercator boxes of a collection's nodes with points in the box at `depth` or one above (index only). A
+        collection that only has coarse nodes there (sparse points from a node spanning kilometres) covers nothing."""
+        nodes, hier = self._nodes(base, box, depth)
+        if not nodes:
+            return []
+        folder = self.folder(base)
+        b = json.loads((folder / 'ept.json').read_text())['bounds']
+        span = b[3] - b[0]
+        out = []
+        for k in nodes:
+            D, X, Y, _ = map(int, k.split('-'))
+            if D >= depth - 1:
+                size = span / 2 ** D
+                out.append((b[0] + X * size, b[1] + Y * size, b[0] + (X + 1) * size, b[1] + (Y + 1) * size))
+        return out
+
+    def _nodes(self, base, box, depth):
+        folder = self.folder(base)
         folder.mkdir(parents=True, exist_ok=True)
-        ept = json.loads(self.get(self.base + 'ept.json', folder / 'ept.json'))
+        ept = json.loads(self.get(base + 'ept.json', folder / 'ept.json'))
         b = ept['bounds']
         span = b[3] - b[0]
         hier = {}
         x0, y0, x1, y1 = box
         c = [_merc(self.lon + x / self.east, self.lat + y / self.north) for x in (x0, x1) for y in (y0, y1)]
         mx0 = min(p[0] for p in c); mx1 = max(p[0] for p in c); my0 = min(p[1] for p in c); my1 = max(p[1] for p in c)
+        if mx0 > b[3] or mx1 < b[0] or my0 > b[4] or my1 < b[1]:
+            return [], hier
 
         def hierarchy(key):
-            hier.update(json.loads(self.get(self.base + 'ept-hierarchy/' + key + '.json', folder / ('h-' + key + '.json'))))
+            hier.update(json.loads(self.get(base + 'ept-hierarchy/' + key + '.json', folder / ('h-' + key + '.json'))))
+
+        hierarchy('0-0-0-0')
+        nodes = []
+
+        def walk(D, X, Y, Z):
+            key = f'{D}-{X}-{Y}-{Z}'
+            if key not in hier or (depth is not None and D > depth):
+                return
+            if hier[key] == -1:
+                hierarchy(key)
+            size = span / 2 ** D
+            nx = b[0] + X * size
+            ny = b[1] + Y * size
+            if nx > mx1 or nx + size < mx0 or ny > my1 or ny + size < my0:
+                return
+            if hier[key] > 0:
+                nodes.append(key)
+            for dx in (0, 1):
+                for dy in (0, 1):
+                    for dz in (0, 1):
+                        walk(D + 1, 2 * X + dx, 2 * Y + dy, 2 * Z + dz)
+
+        walk(0, 0, 0, 0)
+        return nodes, hier
+
+    def _points(self, base, box, depth):
+        import laspy
+        folder = self.folder(base)
+        folder.mkdir(parents=True, exist_ok=True)
+        ept = json.loads(self.get(base + 'ept.json', folder / 'ept.json'))
+        b = ept['bounds']
+        span = b[3] - b[0]
+        hier = {}
+        x0, y0, x1, y1 = box
+        c = [_merc(self.lon + x / self.east, self.lat + y / self.north) for x in (x0, x1) for y in (y0, y1)]
+        mx0 = min(p[0] for p in c); mx1 = max(p[0] for p in c); my0 = min(p[1] for p in c); my1 = max(p[1] for p in c)
+        if mx0 > b[3] or mx1 < b[0] or my0 > b[4] or my1 < b[1]:
+            return None, []
+
+        def hierarchy(key):
+            hier.update(json.loads(self.get(base + 'ept-hierarchy/' + key + '.json', folder / ('h-' + key + '.json'))))
 
         hierarchy('0-0-0-0')
         nodes = []
@@ -111,7 +223,7 @@ class Cloud:
         receipts = []
         for key in nodes:
             p = folder / (key + '.laz')
-            data = self.get(self.base + 'ept-data/' + key + '.laz', p)
+            data = self.get(base + 'ept-data/' + key + '.laz', p)
             las = laspy.read(p)
             mx = np.asarray(las.x); my = np.asarray(las.y)
             keep = (mx >= mx0) & (mx <= mx1) & (my >= my0) & (my <= my1)

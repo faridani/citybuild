@@ -29,7 +29,8 @@ sys.dont_write_bytecode = True
 from common import ROOT, NEXT, DATA, LIDAR_CACHE, CONFIG, TILE, tile_ij, read_json, write_json, LAT, LON, EAST, NORTH, DATUM
 import lidar_kit
 
-BASE = CONFIG.get('sources', {}).get('lidar', {}).get('ept', 'https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/')
+# One Entwine Point Tiles collection, or a list (a city covered by several surveys); see lidar_kit.collections.
+BASE = CONFIG.get('sources', {}).get('lidar', {}).get('ept')
 UA = 'research-client/1.0 (public-domain elevation; cached single-client requests)'
 METHOD = ('USGS 3DEP 1 m grids (lidar_kit.grids); per footprint shrunk 0.6 m the single-return roof cells fitted with '
           'flat, shed, gable (36 axes), gambrel, hip/pyramid (hull walls), mansard models by trimmed residual, levels of '
@@ -62,6 +63,8 @@ def main():
     ap.add_argument('--out')
     ap.add_argument('--write-roofs', action='store_true', help='write <city>/Data/Lidar/<tile>.json.gz for the generator')
     a = ap.parse_args()
+    if not BASE:
+        raise SystemExit('No lidar source in the city config (sources.lidar.ept).')
     import shapely
     from shapely.geometry import shape, box as sbox
     t0 = time.time()
@@ -166,7 +169,7 @@ def main():
                'roof_shapes': dict(sorted(shapes.items())), 'tiered': sum(1 for r in rows if r.get('tiers')),
                'trees': len(crowns), 'unmapped_structures': len(found), 'unmapped_structure_m2': round(sum(s['area_m2'] for s in found), 1),
                'not_seen': sum(1 for r in rows if r['lidar_top_m'] < r['lidar_ground_m'] + 1.5),
-               'source': 'USGS 3DEP lidar point cloud (public domain), ' + BASE, 'depth': a.depth, 'nodes': len(receipts),
+               'source': 'USGS 3DEP lidar point cloud (public domain), ' + ', '.join(lidar_kit.collections(BASE)), 'depth': a.depth, 'nodes': len(receipts),
                'seconds': round(time.time() - t0, 1)}
     if a.write_roofs:
         # Per-building roof evidence the generator reads (a2_architecture.lidar_roofs). Height fields are absolute local

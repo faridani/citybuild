@@ -1,0 +1,443 @@
+{
+  "schema": "citybuild-config/1",
+  "city": "East Bay",
+  "description": "Berkeley, Albany, El Cerrito, Emeryville, Oakland, Piedmont and Alameda on 500 m tiles that continue the San Francisco grid (same origin and metres per degree), so tiles line up across the bay. No civic portal is read: buildings come from OpenStreetMap and Overture (with Microsoft footprints), heights and roofs from the USGS 3DEP lidar.",
+  "world": {
+    "origin_lat": 37.7596,
+    "origin_lon": -122.4269,
+    "east_m_per_degree": 88020.0,
+    "north_m_per_degree": 111000.0,
+    "vertical_datum_m": 20.0,
+    "tile_m": 500,
+    "bounds_m": [
+      4500,
+      -14500,
+      28000,
+      20000
+    ],
+    "protected_square_m": 0,
+    "note": "The San Francisco frame: a flat local east-north frame with San Francisco's metres per degree (88020 east, 111000 north). North of the origin the true east-west metres per degree shrink, so east-west distances read up to 0.24% long at El Cerrito's north edge (about 5 cm per 20 m); receipts carry the frame."
+  },
+  "sources": {
+    "osm": {
+      "overpass": "https://overpass-api.de/api/interpreter",
+      "grid": [
+        5,
+        7
+      ],
+      "boundary": {
+        "names": [
+          "Berkeley",
+          "Albany",
+          "El Cerrito",
+          "Emeryville",
+          "Oakland",
+          "Piedmont",
+          "Alameda"
+        ],
+        "admin_level": 8
+      },
+      "routes": [
+        "bus",
+        "trolleybus",
+        "tram",
+        "light_rail",
+        "subway",
+        "train",
+        "ferry"
+      ]
+    },
+    "elevation": {
+      "service": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer",
+      "check_points": [
+        {
+          "name": "Downtown Oakland",
+          "lat": 37.8044,
+          "lon": -122.2712
+        },
+        {
+          "name": "Lake Merritt",
+          "lat": 37.8016,
+          "lon": -122.2585
+        },
+        {
+          "name": "Jack London Square",
+          "lat": 37.795,
+          "lon": -122.2785
+        },
+        {
+          "name": "Berkeley campus",
+          "lat": 37.8719,
+          "lon": -122.2585
+        },
+        {
+          "name": "Downtown Berkeley",
+          "lat": 37.8703,
+          "lon": -122.2681
+        },
+        {
+          "name": "Alameda Park Street",
+          "lat": 37.7663,
+          "lon": -122.244
+        },
+        {
+          "name": "Emeryville",
+          "lat": 37.8313,
+          "lon": -122.2852
+        },
+        {
+          "name": "Piedmont",
+          "lat": 37.8244,
+          "lon": -122.2317
+        },
+        {
+          "name": "Albany Solano Avenue",
+          "lat": 37.8902,
+          "lon": -122.2918
+        },
+        {
+          "name": "El Cerrito Plaza",
+          "lat": 37.8996,
+          "lon": -122.3005
+        }
+      ]
+    },
+    "lidar": {
+      "ept": [
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_AlamedaCo_3_2021/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_AlamedaCo_2_2021/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_AlamedaCo_1_2021/"
+      ],
+      "heights": true,
+      "surface_roofs": false,
+      "add_unmapped": false,
+      "note": "Alameda County's 2021 surveys cover Berkeley, Albany, Emeryville, Oakland, Piedmont and Alameda; El Cerrito (Contra Costa County) only south of 37.913 N: north of it heights come from OpenStreetMap levels or the 2-storey default."
+    },
+    "aerial": {
+      "service": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer",
+      "res_m": 0.5,
+      "licence": "Public domain (USGS The National Map: NAIP and high-resolution orthoimagery)"
+    },
+    "overture": {
+      "release": null,
+      "exclude_datasets": []
+    }
+  },
+  "styles": {
+    "unknown_year": "osm_tags"
+  },
+  "domain": {
+    "land_lat": 37.8044,
+    "land_lon": -122.2712,
+    "admin_level": 8,
+    "admin_names": [
+      "Berkeley",
+      "Albany",
+      "El Cerrito",
+      "Emeryville",
+      "Oakland",
+      "Piedmont",
+      "Alameda"
+    ],
+    "islands": [
+      {
+        "name": "Alameda Island",
+        "lat": 37.765,
+        "lon": -122.255,
+        "max_area_km2": 40
+      },
+      {
+        "name": "Bay Farm Island",
+        "lat": 37.733,
+        "lon": -122.245,
+        "max_area_km2": 40
+      }
+    ],
+    "bridges": [
+      {
+        "id": "bay-bridge-east",
+        "name": "San Francisco-Oakland Bay Bridge east span",
+        "highway": "motorway",
+        "bridge": "yes",
+        "bridge_name_contains": "Bay Bridge",
+        "east_of_lon": -122.36,
+        "corridor_m": 100
+      }
+    ],
+    "scope_checks": [
+      {
+        "name": "Downtown Oakland",
+        "lat": 37.8044,
+        "lon": -122.2712
+      },
+      {
+        "name": "Lake Merritt",
+        "lat": 37.8016,
+        "lon": -122.2585
+      },
+      {
+        "name": "Jack London Square",
+        "lat": 37.795,
+        "lon": -122.2785
+      },
+      {
+        "name": "Berkeley campus",
+        "lat": 37.8719,
+        "lon": -122.2585
+      },
+      {
+        "name": "Downtown Berkeley",
+        "lat": 37.8703,
+        "lon": -122.2681
+      },
+      {
+        "name": "Alameda Park Street",
+        "lat": 37.7663,
+        "lon": -122.244
+      },
+      {
+        "name": "Emeryville",
+        "lat": 37.8313,
+        "lon": -122.2852
+      },
+      {
+        "name": "Piedmont",
+        "lat": 37.8244,
+        "lon": -122.2317
+      },
+      {
+        "name": "Albany Solano Avenue",
+        "lat": 37.8902,
+        "lon": -122.2918
+      },
+      {
+        "name": "El Cerrito Plaza",
+        "lat": 37.8996,
+        "lon": -122.3005
+      },
+      {
+        "name": "Fruitvale",
+        "lat": 37.7748,
+        "lon": -122.2242
+      },
+      {
+        "name": "Rockridge",
+        "lat": 37.8442,
+        "lon": -122.2512
+      }
+    ]
+  },
+  "landmarks": [
+    {
+      "name": "Oakland City Hall",
+      "lat": 37.8053,
+      "lon": -122.2725,
+      "radius_m": 60
+    },
+    {
+      "name": "Sather Tower",
+      "lat": 37.8721,
+      "lon": -122.2578,
+      "radius_m": 30
+    },
+    {
+      "name": "Tribune Tower",
+      "lat": 37.8032,
+      "lon": -122.2722,
+      "radius_m": 30
+    },
+    {
+      "name": "Fox Oakland Theatre",
+      "lat": 37.8077,
+      "lon": -122.27,
+      "radius_m": 40
+    },
+    {
+      "name": "Paramount Theatre",
+      "lat": 37.8097,
+      "lon": -122.2683,
+      "radius_m": 40
+    },
+    {
+      "name": "Claremont Hotel",
+      "lat": 37.8597,
+      "lon": -122.2422,
+      "radius_m": 90
+    },
+    {
+      "name": "Oakland California Temple",
+      "lat": 37.8122,
+      "lon": -122.1988,
+      "radius_m": 60
+    },
+    {
+      "name": "San Francisco-Oakland Bay Bridge east span",
+      "lat": 37.8165,
+      "lon": -122.331,
+      "radius_m": 1500,
+      "bridge": "bay-bridge-east"
+    }
+  ],
+  "sample_places": [
+    {
+      "name": "Downtown Oakland",
+      "lat": 37.8044,
+      "lon": -122.2712
+    },
+    {
+      "name": "Lake Merritt",
+      "lat": 37.8016,
+      "lon": -122.2585
+    },
+    {
+      "name": "Jack London Square",
+      "lat": 37.795,
+      "lon": -122.2785
+    },
+    {
+      "name": "Berkeley campus",
+      "lat": 37.8719,
+      "lon": -122.2585
+    },
+    {
+      "name": "Downtown Berkeley",
+      "lat": 37.8703,
+      "lon": -122.2681
+    },
+    {
+      "name": "Alameda Park Street",
+      "lat": 37.7663,
+      "lon": -122.244
+    },
+    {
+      "name": "Emeryville",
+      "lat": 37.8313,
+      "lon": -122.2852
+    },
+    {
+      "name": "Piedmont",
+      "lat": 37.8244,
+      "lon": -122.2317
+    },
+    {
+      "name": "Albany Solano Avenue",
+      "lat": 37.8902,
+      "lon": -122.2918
+    },
+    {
+      "name": "El Cerrito Plaza",
+      "lat": 37.8996,
+      "lon": -122.3005
+    },
+    {
+      "name": "Fruitvale",
+      "lat": 37.7748,
+      "lon": -122.2242
+    },
+    {
+      "name": "Rockridge",
+      "lat": 37.8442,
+      "lon": -122.2512
+    }
+  ],
+  "trial_tiles": [
+    "ep026_np009",
+    "ep026_np010",
+    "ep026_np011",
+    "ep027_np009",
+    "ep027_np010",
+    "ep027_np011",
+    "ep028_np009",
+    "ep028_np010",
+    "ep028_np011"
+  ],
+  "budget": {
+    "near_triangles": 1500000,
+    "exception_triangles": 2000000,
+    "far_triangles": 20000,
+    "enforce": false,
+    "note": "Real-time targets, reported per tile; not enforced."
+  },
+  "overview_districts": [
+    {
+      "name": "downtown-oakland",
+      "bounds_m": [
+        12805,
+        4073,
+        14605,
+        5873
+      ],
+      "title": "Downtown Oakland"
+    },
+    {
+      "name": "lake-merritt",
+      "bounds_m": [
+        13923,
+        3762,
+        15723,
+        5562
+      ],
+      "title": "Lake Merritt"
+    },
+    {
+      "name": "jack-london-square",
+      "bounds_m": [
+        12162,
+        3029,
+        13962,
+        4829
+      ],
+      "title": "Jack London Square"
+    },
+    {
+      "name": "berkeley-campus",
+      "bounds_m": [
+        13923,
+        11565,
+        15723,
+        13365
+      ],
+      "title": "Berkeley campus"
+    },
+    {
+      "name": "downtown-berkeley",
+      "bounds_m": [
+        13078,
+        11388,
+        14878,
+        13188
+      ],
+      "title": "Downtown Berkeley"
+    },
+    {
+      "name": "alameda-park-street",
+      "bounds_m": [
+        15199,
+        -156,
+        16999,
+        1644
+      ],
+      "title": "Alameda Park Street"
+    },
+    {
+      "name": "emeryville",
+      "bounds_m": [
+        11572,
+        7059,
+        13372,
+        8859
+      ],
+      "title": "Emeryville"
+    },
+    {
+      "name": "piedmont",
+      "bounds_m": [
+        16282,
+        6293,
+        18082,
+        8093
+      ],
+      "title": "Piedmont"
+    }
+  ]
+}

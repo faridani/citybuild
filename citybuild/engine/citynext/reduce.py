@@ -28,7 +28,11 @@ def number(v,default=None):
         return n if math.isfinite(n) else default
     except (ValueError,TypeError,AttributeError):return default
 def civic_rows(name):
-    folder=RAW/'civic'/name;meta=read_json(folder/'complete.json');n=0
+    """Rows of a city portal dataset; none when the city config has no such dataset (cities without a civic portal
+    build from OpenStreetMap, Overture and the lidar survey)."""
+    folder=RAW/'civic'/name
+    if name not in CONFIG.get('sources',{}).get('civic',{}).get('datasets',{}) and not (folder/'complete.json').exists():return
+    meta=read_json(folder/'complete.json');n=0
     for p in sorted(folder.glob('[0-9]*.json')):
         if not p.stem.isdigit():continue
         for r in read_json(p):n+=1;yield r
@@ -81,6 +85,7 @@ def _matches(rule,t,g):
     if rule.get('name_contains') and rule['name_contains'] not in text:return False
     if rule.get('bridge_name_contains') and rule['bridge_name_contains'] not in t.get('bridge:name',''):return False
     if rule.get('west_of_lon') is not None and not g.centroid.x<xy(rule['west_of_lon'],LAT)[0]:return False
+    if rule.get('east_of_lon') is not None and not g.centroid.x>xy(rule['east_of_lon'],LAT)[0]:return False
     return True
 
 def normalize():
@@ -100,7 +105,7 @@ def normalize():
         g=shapely.set_precision(shapely.make_valid(g),.001)
         t=e.get('tags',{})
         if t.get('natural')=='coastline':coast.extend(lines(g.boundary if list(polygons(g)) else g))
-        if t.get('boundary')=='administrative' and t.get('admin_level')==str(DOMAIN.get('admin_level',6)):admin.append(g)
+        if t.get('boundary')=='administrative' and t.get('admin_level')==str(DOMAIN.get('admin_level',6)) and (not DOMAIN.get('admin_names') or t.get('name') in DOMAIN['admin_names']):admin.append(g)
         osm.append((e,g,t))
     # Coastline plus the rectangular frame closes the peninsula at the south.
     pieces=list(polygonize(unary_union([bounds.boundary]+[c.intersection(bounds) for c in coast])))
@@ -113,8 +118,9 @@ def normalize():
         if piece is not None and piece.area<isl.get('max_area_km2',5)*1e6:extra.append(piece)
     land=unary_union([mainland]+extra)
     if admin:
+        # One county (San Francisco) or the union of the cities a config covers together (domain.admin_names).
         a=unary_union(admin)
-        if a.covers(seed):land=land.intersection(a)
+        if a.covers(seed) or DOMAIN.get('admin_names'):land=land.intersection(a)
     corridors={}
     for rule in DOMAIN.get('bridges',[]):
         ways=[g for e,g,t in osm if _matches(rule,t,g)]

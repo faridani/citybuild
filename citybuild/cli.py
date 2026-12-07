@@ -212,6 +212,9 @@ def cmd_lidar(a):
     res = run_many(jobs, ctx.env(), a.workers, 'lidar roofs', retries=a.retries)
     if any(res.values()):
         print('Some tiles failed (a tile without buildings in the source data has nothing to measure).')
+    if getattr(a, 'heights', False) or ctx.cfg.get('sources', {}).get('lidar', {}).get('heights'):
+        # Cities without a height survey: measured heights into the prepared tiles, then the style plan again.
+        ctx.step('lidar-heights', python(CITYNEXT / 'lidar_heights.py'))
     if getattr(a, 'ground', False):
         ctx.step('lidar-ground', python(CITYNEXT / 'lidar_ground.py'))
         print('The elevation grid now carries the survey\'s open ground; tiles regenerate on the next `generate --resume`.')
@@ -249,7 +252,8 @@ def cmd_structure(a):
         ctx.blender()
     extra = ['--render'] if a.render else []
     if a.kind == 'bridge':
-        cmd = python(OPENBUILD / 'structures.py', 'bridge', a.name, *(['--deck'] if a.deck else []), *(['--wikidata', a.wikidata] if a.wikidata else []), *extra)
+        cmd = python(OPENBUILD / 'structures.py', 'bridge', a.name, *(['--deck'] if a.deck else []), *(['--wikidata', a.wikidata] if a.wikidata else []),
+                     *(['--near', a.at] if a.at else []), *extra)
     else:
         if not a.at:
             raise SystemExit('A tower needs --at LAT,LON')
@@ -450,6 +454,12 @@ def cmd_run(a):
     started = time.time()
     if not (ctx.path('downloads/city') / 'osm').exists() or a.refetch:
         cmd_fetch(argparse.Namespace(**{**vars(a), 'only': None, 'sequential': False}))
+    if ctx.cfg.get('sources', {}).get('overture') and not (ctx.path('downloads/overture') / 'places.json.gz').exists():
+        try:
+            import duckdb  # noqa: F401  (Overture needs it; without it the run goes on without Overture)
+            cmd_overture(argparse.Namespace(**{**vars(a), 'release': None}))
+        except ImportError:
+            print('Overture skipped: pip install duckdb to read it.')
     if not (ctx.path('data') / 'index.json').exists():
         cmd_prepare(argparse.Namespace(**{**vars(a), 'checks': False}))
     if not (ctx.path('city') / 'Kit' / 'catalogue.json').exists():
@@ -543,6 +553,8 @@ def parser():
     s.add_argument('--retries', type=int, default=1, help='run failed tiles again this many times (default %(default)s)')
     s.add_argument('--force', action='store_true')
     s.add_argument('--ground', action='store_true', help="afterwards merge the survey's open ground into the elevation grid")
+    s.add_argument('--heights', action='store_true', help='afterwards write measured building heights into the prepared tiles '
+                   '(always for configs with sources.lidar.heights: cities without a height survey)')
     s.set_defaults(func=cmd_lidar)
 
     s = sub.add_parser('aerial', help='roof colours from public-domain aerial orthoimagery (colours only, no image pixels)')
@@ -565,7 +577,8 @@ def parser():
     s.add_argument('kind', choices=['bridge', 'tower'])
     s.add_argument('name', help='bridge: its OSM name; tower: a name for the package')
     s.add_argument('--deck', action='store_true', help='bridge: include the deck and cut the generated road out')
-    s.add_argument('--at', help='tower: latitude,longitude'); s.add_argument('--legs', type=int, default=3); s.add_argument('--wikidata', help='tower: Wikidata item')
+    s.add_argument('--at', help='tower: latitude,longitude; bridge: of several spans under one name, the one nearest this point')
+    s.add_argument('--legs', type=int, default=3); s.add_argument('--wikidata', help='Wikidata item (default: through OSM, or a name search for bridges)')
     s.add_argument('--render', action='store_true'); s.add_argument('--device', default='CPU'); s.add_argument('--threads', type=int, default=0); s.add_argument('--samples', type=int, default=24)
     s.set_defaults(func=cmd_structure)
 
