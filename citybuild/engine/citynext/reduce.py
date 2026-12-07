@@ -207,6 +207,24 @@ def normalize():
         if 'latitude' in r and 'longitude' in r:add('stops','sf/stop/'+r['objectid'],Point(xy(float(r['longitude']),float(r['latitude']))),{k:v for k,v in r.items() if k not in ['latitude','longitude']})
     for r in civic_rows('routes'):
         if r.get('shape'):add('transit','sf/route/'+r['objectid'],project(shape(r['shape'])),{k:v for k,v in r.items() if k!='shape'})
+    # Overture Maps (overture.py), when fetched: place categories join the pois (shop fronts and signs); footprints
+    # from other open datasets join the buildings wherever no mapped footprint already covers a fifth of them.
+    from world import _role
+    ov=_role('downloads/overture')
+    if (ov/'places.json.gz').exists():
+        for r in read_json(ov/'places.json.gz')['items']:
+            if r.get('status') not in (None,'open') or float(r.get('confidence') or 0)<.5:continue
+            add('pois','overture/place/'+r['id'],Point(*r['enu_m']),{'category':r['category'],'source':'Overture Maps places (category only)'})
+    if (ov/'buildings.json.gz').exists():
+        mapped=[f['_g'] for f in features if f['layer']=='buildings'];mt=STRtree(mapped);added=0
+        for r in read_json(ov/'buildings.json.gz')['items']:
+            g=shapely.make_valid(shape(r['geometry']))
+            if g.is_empty or g.area<12 or any(mapped[int(k)].intersection(g).area>.2*g.area for k in mt.query(g)):continue
+            h=r.get('height_m') or (r['floors']*3.2 if r.get('floors') else 3.6 if g.area<60 else 6.2)
+            add('buildings','overture/building/'+r['id'],g,{'attribute_source':'Overture Maps ('+str(r['dataset'])+')','footprint_area_m2':round(g.area,1),'height_m':round(float(h),2),
+                'height_source':'Overture height' if r.get('height_m') else 'Overture floors x 3.2 m' if r.get('floors') else 'default for an unmapped footprint','name':None,'storeys':r.get('floors'),
+                'tags':{'building':'yes','roof:shape':r['roof_shape']} if r.get('roof_shape') else {'building':'yes'},'use':'yes','year_built':None});added+=1
+        print('OVERTURE footprints added',added,flush=True)
     landmarks=[];bfs=[f for f in features if f['layer']=='buildings'];bt=STRtree([f['_g'] for f in bfs])
     for spec in LANDMARKS:
         name=spec['name'];lat=spec['lat'];lon=spec['lon'];radius=spec.get('radius_m',60);reserve=bool(spec.get('reserve'))

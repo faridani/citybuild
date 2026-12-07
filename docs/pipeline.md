@@ -7,12 +7,13 @@ per job, in the workspace given by `CITYBUILD_WORKSPACE`. All paths and geograph
 | Engine | Folder | Runs in | What it does |
 |---|---|---|---|
 | tile generator | `engine/citynext/` | Python (renders: Blender) | data preparation, facade kit, instance library, lidar roofs, tile generation, review renders, street survey, overview maps |
-| OpenBuild | `engine/openbuild/` | Python (previews: Blender) | buildings and monuments from OpenStreetMap's 3D building parts, packaged as landmarks |
+| OpenBuild | `engine/openbuild/` | Python (previews: Blender) | buildings and monuments from OpenStreetMap's 3D building parts, measured against the lidar survey, styled from Wikidata, packaged as landmarks; generic suspension bridges and lattice towers; CityJSON import |
 | street library | `engine/streetlib/` | Blender | procedural vehicles, trees, transit vehicles, signals and street furniture with LODs |
 | palms | `engine/palms/` | Blender | procedural Canary Island date palms and Mexican fan palms |
 
 Blender scripts pick their Cycles device and threads through `engine/device.py` (`CITYBUILD_DEVICE`,
-`CITYBUILD_THREADS`).
+`CITYBUILD_THREADS`). Two shared modules sit beside the engines: `engine/lidar_kit.py` (point cloud reading, grids,
+roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` (roof colours from orthoimagery).
 
 ## Stages
 
@@ -34,23 +35,58 @@ Blender scripts pick their Cycles device and threads through `engine/device.py` 
    the instance library (`library.py`: procedural benches, bins, hydrants, shelters, signals, street lights, poles,
    conifers; in Blender also the broadleaf tree, palm and shop signs); the detailed street library (89 assets:
    39 trees of 13 species, 14 vehicles, 4 transit vehicles, 6 signal assemblies, 26 furniture pieces).
-5. **lidar** (`f6_lidar.py --write-roofs`): for each tile, the USGS 3DEP Entwine Point Tiles down to octree depth 8
-   (about 4 points per m2), a 1 m surface and ground grid, and per footprint a two-plane ridge fitted over 36 axes
-   against a single plane. Writes `city/Data/Lidar/<tile>.json.gz` (eave, ridge, axis, pitch, flat or gable), which the
-   generator reads and which is part of each tile's cache key.
-6. **generate** (`a3_batch.py` running `a4_generate.py` and `a3_finish.py` per tile): roads with shared junction
+5. **lidar** (`f6_lidar.py --write-roofs`, `lidar_kit.py`): for each tile, the USGS 3DEP Entwine Point Tiles down to
+   octree depth 8 (about 4 points per m2) and four 1 m grids: surface, bare earth, single-return surface and foliage share
+   (first returns with more echoes). Per footprint the single-return roof cells are fitted with seven roof models, each
+   the lowest of a few planes so the generator can cut exact facets: flat, shed, gable (36 axes, seven ridge offsets),
+   gambrel (two pitches a side), hip and pyramid (every wall of the footprint's hull rising at one pitch, optionally cut
+   level at a measured deck) and mansard (a steep band that must hold 15% of the roof cells); a richer model wins only
+   when it is 5 cm and 15% closer. Large flat footprints are split into their measured levels (height histogram peaks
+   2.6 m apart, each level's outline polygonised); roofs no model fits keep their smoothed surface (used only with
+   `sources.lidar.surface_roofs`). Across the tile: tree crowns (canopy height model outside footprints, foliage or rough,
+   local maxima in a window that grows with height, crown radius from the cells each top claims) and raised, level,
+   single-return areas no footprint covers. Writes `city/Data/Lidar/<tile>.json.gz` (schema 2), which the generator reads
+   and which is part of each tile's cache key. `--ground` then merges the survey's open ground (surface within 0.3 m of
+   the ground) into the elevation grid (`lidar_ground.py`; the service grid is kept as `elevation-cm.service.npy`).
+6. **aerial** (`aerial.py`, `aerial_kit.py`): one colour per roof from public-domain orthoimagery (USGS NAIP Plus): the
+   median of the roof's sunlit, non-foliage pixels, snapped in CIE Lab to one of 12 muted roof swatches. Writes
+   `city/Data/Aerial/<tile>.json.gz`; part of the cache key. No image pixel goes into a mesh or texture.
+7. **overture** (`overture.py`, before `prepare`): Overture Maps place categories (no names or contacts) and footprints
+   from datasets other than OpenStreetMap, read from GeoParquet with DuckDB; `prepare` merges places into the `pois`
+   layer (shop signs follow the nearest category) and footprints no mapped footprint covers into `buildings`.
+8. **generate** (`a3_batch.py` running `a4_generate.py` and `a3_finish.py` per tile): roads with shared junction
    elevations, lanes, paint, crossings, stairs, retaining walls and kerbs; terrain graded around them; buildings from
-   footprints with foundations, entries, garages and kit facades; parks and lawns; trees, furniture and parking slots
-   seated on the delivered surfaces; cuts for installed landmarks; hidden-face culling, budget-aware secondary detail and
+   footprints with foundations, entries, garages and kit facades, measured roofs (walls stop at the lowest roof edge and
+   rise with the roof at gable ends, shed high sides and hull notches) or measured levels as tiers, roofs in their aerial
+   colour; parks and lawns; mapped trees at their measured height, measured crowns nobody mapped (in place of procedural
+   park planting), furniture and parking slots seated on the delivered surfaces; cuts for installed landmarks; hidden-face culling, budget-aware secondary detail and
    seam finishing between neighbouring tiles. Each tile is built in a staging folder and published only when complete
    and checksummed.
-7. **render** (`a2_render.py`), **survey** (`f6_audit_render.py`), **overview** (`overview.py`): Cycles review images
+9. **render** (`a2_render.py`), **survey** (`f6_audit_render.py`), **overview** (`overview.py`): Cycles review images
    of a tile with its neighbours' far meshes (`a2_context.py`), street-level survey views every N metres, and plan-view
-   maps.
-8. **openbuild** (`openbuild/candidates.py`, `openbuild.py`, `preview.py`, `validate.py`): candidates are buildings with
-   two or more mapped `building:part` shapes; a package carries LOD0-2, far and collision meshes, a cut outline and a
-   receipt of every input and decision (`openbuild.json`). `--install ID` copies a reviewed package to `landmarks/`, where
-   the next `generate --resume` cuts it out of the tiles it touches.
+   maps. **quality** (`f6_lidar.py` against the generated tile, `quality.py`): every building's generated top against the
+   survey, per tile and overall (`reports/quality.md`, `.json`, `-map.png`), with the measured roof shapes, tree crowns,
+   unmapped structures and footprints the survey does not see.
+10. **openbuild** (`openbuild/candidates.py`, `openbuild.py`, `lidarshape.py`, `wikidata.py`, `preview.py`,
+   `validate.py`): candidates are buildings with two or more mapped `building:part` shapes (with `--notable` also single
+   outlines OSM marks with a wikidata, historic or tourism tag). Each part's top, roof shape and pitch are measured from
+   the dense survey (octree depth 10, 0.5 m grids; clean single-return, non-foliage cells at least 1 m from another
+   part's wall); a measured top replaces a mapped one that is more than max(2 m, 10%) off when the roof reads as one
+   surface; mapped domes keep their shape with a measured rise and profile; a single outline with two or more measured
+   levels becomes one part per level. Wikidata gives height, floors, materials and the style family, which picks the
+   facade grammar: classical and Beaux-Arts (rustication, pilasters, string courses, hoods, arched ground floor), Gothic
+   (lancets between buttresses), Romanesque (round arches, corbel table), Art Deco (piers past the parapet, spandrels,
+   fluting on round shafts), modern (ribbon windows). Roofs OSM leaves uncoloured take their aerial colour. Parts tagged
+   as roofs on posts (`building=roof`, colonnades, canopies) get columns. The finished model is scored against the survey
+   (RMS, median, 90th percentile). A package carries LOD0-2, far and collision meshes, a cut outline and a receipt of
+   every input and decision (`openbuild.json`). `--install ID` copies a reviewed package to `landmarks/`, where the next
+   `generate --resume` cuts it out of the tiles it touches.
+11. **structure** (`openbuild/structures.py`): a suspension bridge from the OSM bridge ways of its name, with the deck
+   height, deck width, tower positions and tops, the main cable curve and the anchorages read from the lidar profile
+   along the deck (rules for trusses, suspenders and tower legs); a lattice tower from horizontal lidar slices (leg
+   bearings, taper, platform levels; Wikidata height carries the antenna masts). **import-cityjson**
+   (`openbuild/cityjson.py`): an open CityJSON model (LOD1-2) as a landmark package, surfaces triangulated in their own
+   planes, materials from their semantics.
 
 ## Determinism and resuming
 

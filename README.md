@@ -23,11 +23,24 @@ procedural street library (`citybuild streetlib`).*
 | ![Western Addition](docs/images/street-western-addition.jpg) | ![A low camera](docs/images/street-low-camera.jpg) |
 | Bay windows, cornices, stoops, garage doors, shop fronts and fire escapes are instances of a measured facade kit (`citybuild kit`, 333 parts, three LODs each). | The same street from 30 cm above the pavement: geometry holds up close, not only from above. |
 
-### Real roofs from lidar
+### Real roofs, levels and trees from lidar
 
-`citybuild lidar` reads the public USGS 3DEP point cloud for each tile, fits a two-plane ridge against a flat plane
-inside every footprint and records eave height, ridge height and ridge axis. The generator then builds real gable
-roofs where the survey measured them.
+`citybuild lidar` reads the public USGS 3DEP point cloud for each tile and fits seven roof models inside every
+footprint: flat, shed, gable, gambrel, hip, pyramid and mansard, each the lowest of a few planes so the generator can
+cut exact facets, with a richer model winning only when it is clearly closer. Large flat roofs are split into their
+measured levels (podiums, setbacks, penthouses), and across the tile it finds tree crowns (height and crown radius)
+and raised structures no footprint covers. The generator builds those roofs and tiers, gives mapped trees their
+measured height and plants the crowns nobody mapped; `citybuild aerial` gives every roof its colour from public-domain
+orthoimagery (one muted swatch per roof, never image pixels); `citybuild quality` checks the result against the survey.
+
+![Measured roof forms](docs/images/roof-shapes.jpg)
+*Alamo Square (tile em002_np003): hips, mansards, a gambrel, sheds and stepped buildings as the survey measured them,
+in their aerial roof colours.*
+
+| | |
+|---|---|
+| ![Alamo Square with measured roofs, trees and roof colours](docs/images/alamo-square-measured.jpg) | ![Quality map of the Alamo Square workspace](docs/images/quality-map.jpg) |
+| Alamo Square rebuilt with every measured stage: tree crowns from the survey line the park (725 in this tile, 19,509 in the 25 tiles), roofs in their aerial colours, stepped buildings as tiers. | `citybuild quality` on the 25 tiles: 9,501 buildings against the survey, median top error -0.71 m, 90th percentile 2.74 m, 60% within 1 m. |
 
 ![The same blocks with generated roofs and with roofs measured from lidar](docs/images/lidar-roofs-before-after.jpg)
 *Haight-Ashbury (tile em004_np001), same camera: left without lidar, right with the 189 gable roofs the point cloud
@@ -51,12 +64,37 @@ directions, with the neighbouring tiles loaded, to review a district the way peo
 
 ![Street survey views](docs/images/street-survey.jpg)
 
-### OpenBuild: landmarks from OpenStreetMap's 3D building parts
+### OpenBuild: landmarks from OpenStreetMap's 3D building parts, measured and styled
 
 Where OpenStreetMap maps a building as several `building:part` shapes with their own heights and roof shapes
 (Simple 3D Buildings), `citybuild openbuild` builds that massing with rule-based windows, plinths, cornices and
 roofs (flat, gabled, hipped, mansard, pyramidal, dome, onion, ...), packaged like any landmark. An installed package
 is cut out of the generated tiles.
+
+Each part is then checked against the dense lidar survey (octree depth 10): measured tops replace mapped ones that are
+off, measured roof shapes and pitches replace missing ones, mapped domes get their measured rise and profile, and a
+single outline with several measured levels becomes one part per level. The building's Wikidata item (through its OSM
+`wikidata` tag) gives height, floors, materials and its architectural style, which picks the facade grammar:
+classical and Beaux-Arts (rustication, pilasters, string courses, window hoods, arched ground floor), Gothic (lancets
+between buttresses), Romanesque (round arches), Art Deco (piers past the parapet, fluted round shafts) or modern
+(ribbon windows). Roofs OSM leaves uncoloured take their aerial colour, and every package records how far its top
+surface is from the survey. `--notable` adds single outlines OSM marks as notable.
+
+![Landmarks measured and styled](docs/images/landmarks-measured.jpg)
+*Coit Tower (Art Deco, from Wikidata: fluted shaft), San Francisco City Hall (Beaux-Arts, mapped dome), Grace
+Cathedral (Gothic lancets and buttresses), Sutro Tower and the Palace of Fine Arts, all built by citybuild.*
+
+### Bridges, towers and open city models
+
+`citybuild structure bridge NAME` builds a suspension bridge from its OpenStreetMap deck line and the lidar profile
+along it: deck height and width, tower positions and tops, the main cable curve itself and the anchorages are measured;
+trusses, suspenders and tower legs follow textbook proportions. `citybuild structure tower` reads a lattice tower from
+horizontal slices of the point cloud (legs, taper, platforms). `citybuild import-cityjson` brings in an open CityJSON
+model (LOD1-2) as a landmark where a city publishes one.
+
+![The Golden Gate Bridge from the lidar profile](docs/images/golden-gate-lidar.jpg)
+*The Golden Gate Bridge: the lidar profile along its deck (towers, cable, deck camber, water) and the bridge built from
+it; measured main span 1,278 m (the bridge's is 1,280 m), side spans 340 m (343 m).*
 
 ![The Peace Pagoda built by OpenBuild](docs/images/openbuild-peace-pagoda.jpg)
 *The Peace Pagoda in Japantown from its seven mapped tiers.*
@@ -95,17 +133,21 @@ citybuild -w alamo assets         # CC0 surface textures and a tree from Poly Ha
 citybuild -w alamo palms          # procedural palms (Blender)
 citybuild -w alamo library --blender-assets
 citybuild -w alamo streetlib      # procedural trees, cars, transit, furniture (Blender)
-citybuild -w alamo lidar --all    # measured roofs from the USGS point cloud
+citybuild -w alamo overture       # Overture place categories and extra footprints (pip install duckdb), before prepare
+citybuild -w alamo lidar --all --ground   # measured roofs, levels, trees; the survey's open ground into the terrain
+citybuild -w alamo aerial --all   # roof colours from public-domain orthoimagery
 citybuild -w alamo generate --all # the tiles
+citybuild -w alamo quality --all  # the tiles against the lidar survey (reports/quality.md)
 citybuild -w alamo render --around 37.7763,-122.4328,250
 citybuild -w alamo survey --tiles em002_np003 --limit 12
-citybuild -w alamo openbuild --render
+citybuild -w alamo openbuild --notable --render          # lidar-measured, Wikidata-styled landmarks
+citybuild -w alamo structure bridge "Golden Gate Bridge" --render   # (in a workspace that covers it)
 citybuild -w alamo openbuild --install peace-pagoda-osm   # after reviewing its preview
 citybuild -w alamo generate --all --resume              # rebuilds only the tiles it touches
 citybuild -w alamo status
 ```
 
-`citybuild run` does fetch, prepare, kit, library, lidar, generate and render in one go, skipping stages already done.
+`citybuild run` does fetch, prepare, kit, library, lidar, aerial, generate and render in one go, skipping stages already done.
 For the whole city, `init` without `--around`/`--bbox` and `--all` everywhere.
 
 Long runs resume where they stopped: `lidar` skips tiles that have their roofs, `generate --resume` rebuilds only tiles
@@ -183,7 +225,9 @@ Roles: `city`, `data`, `library`, `street-library`, `textures`, `landmarks`, `pa
 
 `citybuild sources` lists them; [docs/data-sources.md](docs/data-sources.md) has details and licences.
 In short: OpenStreetMap (ODbL), USGS 3DEP elevation and lidar (public domain), DataSF building footprints, assessor
-roll, land use, street trees and transit (PDDL), and CC0 textures from Poly Haven. Nothing of these ships with
+roll, land use, street trees and transit (PDDL), Overture Maps place categories and footprints (CDLA Permissive 2.0,
+ODbL), Wikidata facts (CC0), USGS NAIP Plus orthoimagery for roof colours only (public domain), open CityJSON models
+where a city publishes them, and CC0 textures from Poly Haven. Nothing of these ships with
 citybuild: each workspace downloads its own copy with receipts.
 
 ## Other cities
@@ -198,10 +242,13 @@ from OpenStreetMap or Overture. That adapter, and configs for more cities, are w
 ## Limits
 
 - Generated, not surveyed: facades are rule-based interpretations of year, use, storeys and size; ornament,
-  rear elevations and interiors are inference. Heights come from the city's 2010 lidar footprints and OSM; roof shapes
-  from lidar where `citybuild lidar` ran.
-- Landmarks: OpenBuild models only what OpenStreetMap maps. Bridges and open structures (the Golden Gate Bridge,
-  Sutro Tower) are outside it; their corridors are kept as ordinary roads.
+  rear elevations and interiors are inference. Heights come from the city's 2010 lidar footprints and OSM; roof shapes,
+  levels and tree heights from lidar where `citybuild lidar` ran. Roofs with several shapes in one footprint (a front
+  gable over a flat rear, cross gables) keep a flat roof at the measured median unless `sources.lidar.surface_roofs`
+  is on, which draws the smoothed measured surface (honest, but lumpy up close).
+- Landmarks: OpenBuild models what OpenStreetMap maps and corrects it from the survey part by part; an outline that
+  mixes a nave, aisles and an apse in one mapped part (Grace Cathedral) keeps its mapped height, and its fit score
+  says so. Suspension bridges and lattice towers come from the generic generators, not from hand modelling.
 - The per-tile triangle budget (1.5 M near triangles) comes from real-time use; dense downtown tiles can exceed it.
   It is reported, not enforced (`"budget": {"enforce": true}` in the config enforces it).
 - Renders show the delivered meshes with a simple sky; no hand finishing.
@@ -210,5 +257,7 @@ from OpenStreetMap or Overture. That adapter, and configs for more cities, are w
 
 Code: MIT ([LICENSE](LICENSE)). Data you download with citybuild keeps its own licence: maps and models derived from
 OpenStreetMap are produced works under the ODbL and need the attribution "© OpenStreetMap contributors"; DataSF data
-is PDDL; USGS data is public domain; Poly Haven assets are CC0. The images in this README were made by citybuild
-from those sources: © OpenStreetMap contributors (ODbL), DataSF (PDDL), USGS 3DEP (public domain), Poly Haven (CC0).
+is PDDL; USGS data is public domain; Overture places are CDLA Permissive 2.0 and its buildings ODbL; Wikidata is CC0;
+Poly Haven assets are CC0. The images in this README were made by citybuild from those sources: © OpenStreetMap
+contributors (ODbL), DataSF (PDDL), USGS 3DEP and NAIP Plus (public domain), Overture Maps, Wikidata (CC0), Poly Haven
+(CC0).

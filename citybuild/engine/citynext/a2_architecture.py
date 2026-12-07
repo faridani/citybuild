@@ -8,6 +8,8 @@ from common import *
 from mesh import Mesh,PALETTE,polys
 from buildings import seed,cornice
 from a2_kit import STYLES,SCHEMES,ROLE,make_part,shop,transform_into
+import lidar_kit
+import aerial_kit
 
 def front_basis(g,roads):
     best=None
@@ -56,11 +58,16 @@ def style_plan():
     print('STYLE PLAN',len(plan),adjacencies,flush=True);return plan
 
 def register_palette():
-    PALETTE.update(ROLE)
+    PALETTE.update(ROLE);PALETTE.update(aerial_kit.palette_entries())
     for i,s in enumerate(SCHEMES):
         for role,col in zip(['body','trim','accent'],s[1:]):PALETTE[f'a2_{i}_{role}']=(col,.91 if role=='body' else .86)
         PALETTE[f'a2_{i}_body_timber']=(s[1],.92)
         PALETTE[f'a2_{i}_body_shingle']=(s[1],.92)
+
+def aerial_roofs(tile):
+    """Optional roof colour swatches from aerial orthoimagery (aerial.py). Absent file: {}."""
+    path=NEXT/'Data/Aerial'/(tile+'.json.gz')
+    return {k:v['swatch'] for k,v in read_json(path)['buildings'].items()} if path.exists() else {}
 
 def lidar_roofs(tile):
     """Optional per-tile roof evidence from USGS 3DEP lidar (f6_lidar.py --write-roofs). Absent file: {}."""
@@ -112,16 +119,113 @@ class Gable:
                 for a,b in zip(pts,pts[1:]):
                     street=any(LineString([a,b]).distance(e)<.05 for e in street_edges)
                     self.band(mesh,a[:2],b[:2],lambda p:self.eave,wall_mat(street))
+                    if not street or getattr(self,'vc',None) is None:continue
                     va=np.dot(np.asarray(a[:2]),self.n)-self.vc;vb=np.dot(np.asarray(b[:2]),self.n)-self.vc
-                    if street and va*vb<0:
+                    if va*vb<0:
                         # Raking bargeboard up both slopes of a street-facing gable.
                         t=va/(va-vb);m=np.asarray(a[:2])+(np.asarray(b[:2])-np.asarray(a[:2]))*t
                         for p,q in [(np.asarray(a[:2]),m),(m,np.asarray(b[:2]))]:mesh.bar([*p,float(self.z(*p))+.04],[*q,float(self.z(*q))+.04],.07,trim,4)
 
+# Measured roof surfaces (lidar 'complex' roofs as a smoothed 1 m heightfield) read as lumpy at street level, so they are
+# opt-in: sources.lidar.surface_roofs = true. Otherwise such roofs stay flat at the measured median, or tiered.
+SURFACE_ROOFS=bool(CONFIG.get('sources',{}).get('lidar',{}).get('surface_roofs',False))
+
+def halfplane(n,c0,center,big=2000.):
+    """{p : n.p <= c0} as a large polygon around center (kept local for precision)."""
+    l=float(np.linalg.norm(n));nu=np.asarray(n,float)/l;c=c0/l;p0=np.asarray(center,float)-nu*(float(nu@np.asarray(center,float))-c);tt=np.array([-nu[1],nu[0]])
+    return Polygon([p0-tt*big,p0+tt*big,p0+tt*big-nu*big,p0-tt*big-nu*big])
+
+class Planes(Gable):
+    """A measured roof that is the lowest of a few planes (lidar_kit.model_planes): hip, pyramid, mansard, gambrel or
+    shed. Facets are the regions where each plane is lowest, cut exactly, so every triangle lies in its plane; walls
+    follow the roof wherever it rises above the eave (gable ends, the high side of a shed, notches in a hip)."""
+    def __init__(self,planes,eave):
+        self.P=np.array(planes,float);self.eave=eave;self.ridge=None
+    def z(self,x,y):return lidar_kit.planes_z(self.P,x,y)
+    def halves(self,g):
+        if g.is_empty:return
+        c=np.array(g.centroid.coords[0]);K=len(self.P)
+        for k in range(K):
+            reg=g
+            for m in range(K):
+                if m==k:continue
+                n=self.P[k,:2]-self.P[m,:2];c0=self.P[m,2]-self.P[k,2]
+                if np.linalg.norm(n)<1e-9:
+                    if c0<-1e-9 or (abs(c0)<=1e-9 and m<k):reg=None;break
+                    continue
+                reg=reg.intersection(halfplane(n,c0,c))
+                if reg.is_empty:break
+            if reg is not None and not reg.is_empty:
+                reg=shapely.make_valid(reg);parts=[q for q in polys(reg) if q.area>1e-4]
+                if parts:yield shapely.union_all(parts)
+    def band(self,mesh,a,b,low,mat,lift=0.):
+        a=np.asarray(a,float);b=np.asarray(b,float);d=b-a;A=self.P[:,0]*a[0]+self.P[:,1]*a[1]+self.P[:,2];B=self.P[:,0]*d[0]+self.P[:,1]*d[1];ts={0.,1.}
+        for i in range(len(A)):
+            for j in range(i+1,len(A)):
+                if abs(B[i]-B[j])>1e-12:
+                    t=(A[j]-A[i])/(B[i]-B[j])
+                    if 1e-6<t<1-1e-6:ts.add(float(t))
+        pts=[a+d*t for t in sorted(ts)]
+        for p,q in zip(pts,pts[1:]):
+            zp=float(self.z(*p))+lift;zq=float(self.z(*q))+lift;lp=low(p);lq=low(q)
+            if max(zp-lp,zq-lq)<.02:continue
+            mesh.quad([(p[0],p[1],lp),(q[0],q[1],lq),(q[0],q[1],max(zq,lq)),(p[0],p[1],max(zp,lp))],mat)
+
+class Surface(Planes):
+    """A measured roof surface (lidar 'complex' roofs): the smoothed 1 m survey heights, triangulated on the grid."""
+    def __init__(self,surface,eave):
+        self.f=lidar_kit.surface_z(surface);self.eave=eave;self.ridge=None
+    def z(self,x,y):return self.f(x,y)
+    def halves(self,g):
+        if not g.is_empty:yield g
+    def band(self,mesh,a,b,low,mat,lift=0.):
+        a=np.asarray(a,float);b=np.asarray(b,float);d=b-a;ts={0.,1.}
+        for k in (0,1):
+            if abs(d[k])>1e-9:
+                lo,hi=sorted((a[k],b[k]))
+                for v in range(math.ceil(lo),math.floor(hi)+1):
+                    t=(v-a[k])/d[k]
+                    if 1e-6<t<1-1e-6:ts.add(float(t))
+        pts=[a+d*t for t in sorted(ts)]
+        for p,q in zip(pts,pts[1:]):
+            zp=float(self.z(*p))+lift;zq=float(self.z(*q))+lift;lp=low(p);lq=low(q)
+            if max(zp-lp,zq-lq)<.02:continue
+            mesh.quad([(p[0],p[1],lp),(q[0],q[1],lq),(q[0],q[1],max(zq,lq)),(p[0],p[1],max(zp,lp))],mat)
+    def build(self,mesh,foot,others,roof_mat,trim,wall_mat,street_edges,overhang=0.):
+        mesh.surface(foot,self.z,roof_mat,step=1.0)
+        for poly in polys(foot):
+            poly=shapely.geometry.polygon.orient(poly,sign=1)
+            for ring_ in [poly.exterior]+list(poly.interiors):
+                pts=list(ring_.coords)
+                for a,b in zip(pts,pts[1:]):
+                    street=any(LineString([a,b]).distance(e)<.05 for e in street_edges)
+                    self.band(mesh,a[:2],b[:2],lambda p:self.eave,wall_mat(street))
+
+def measured_roof(L,g):
+    """Roof object and wall-top height for a lidar fit other than gable and flat, or (None, None)."""
+    shape_=L.get('shape')
+    if shape_=='complex' and L.get('surface'):rf=Surface(L['surface'],0.)
+    elif shape_ in ('hip','pyramid','mansard','gambrel','shed'):
+        planes=lidar_kit.model_planes(L)
+        if not planes:return None,None
+        rf=Planes(planes,0.)
+    else:return None,None
+    ring=np.concatenate([np.asarray(q.exterior.coords)[:,:2] for q in polys(g)])
+    if shape_=='complex':
+        pts=[]
+        for a,b in zip(ring,ring[1:]):
+            n=max(1,int(np.linalg.norm(b-a)));pts.extend(a+(b-a)*k/n for k in range(n))
+        ring=np.asarray(pts)
+    zs=rf.z(ring[:,0],ring[:,1]);rf.eave=float(np.min(zs))
+    core_=g.buffer(-1.,join_style=2)
+    inner=np.concatenate([np.asarray(q.exterior.coords)[:,:2] for q in polys(core_)]) if not core_.is_empty else ring
+    rf.ridge=float(max(np.max(rf.z(inner[:,0],inner[:,1])),L.get('ridge_m') or 0,rf.eave))
+    return rf,rf.eave
+
 class Assemblies:
  def __init__(self,core,mesh,roads):
     register_palette();self.core=core;self.mesh=mesh;self.roads=roads;self.records=[];self.foundation=[];self.entries=[];self.garages=[];self.plan=read_json(DATA/'a2-style-plan.json.gz')['buildings'];self.catalogue=read_json(NEXT/'Kit/catalogue.json');self.cache={};self.stats=collections.Counter()
-    self.lidar={};self.poi_tree=None;self.edges=[];self.neighbors=getattr(roads,'a3_buildings',[]);self.neighbor_shapes=[shape(f['geometry']) for f in self.neighbors];self.neighbor_tree=STRtree(self.neighbor_shapes)
+    self.lidar={};self.aerial={};self.poi_tree=None;self.edges=[];self.neighbors=getattr(roads,'a3_buildings',[]);self.neighbor_shapes=[shape(f['geometry']) for f in self.neighbors];self.neighbor_tree=STRtree(self.neighbor_shapes)
  def put(self,ident,part,xy,z,yaw,s=(1,1,1),scheme=0):
     meta=self.catalogue['assets'][part];lo,hi=meta['lods'][0]['bounds_gltf_m'];lo=np.array([lo[0],-hi[2],lo[1]]);hi=np.array([hi[0],-meta['lods'][0]['bounds_gltf_m'][0][2],hi[1]])
     c=math.cos(yaw);si=math.sin(yaw);mat=np.array([[c*s[0],-si*s[1],0,xy[0]],[si*s[0],c*s[1],0,xy[1]],[0,0,s[2],z],[0,0,0,1]])
@@ -143,7 +247,7 @@ class Assemblies:
                 xyz=tri[:,:3][:,[0,2,1]]*np.array([1,-1,1]);self.mesh.triangle(xyz,roles.get(role,role),tri[:,6:8],tri[:,8:10])
     self.stats[part]+=1
  def build(self,mesh,far,f,roads,height,instances,core):
-    g=shape(f['geometry']).simplify(.16,preserve_topology=True);p=f['properties'];ident=f['id'];plan=self.plan[ident];kind=plan['style'];scheme=plan['scheme'];body=f'a2_{scheme}_body';trim=f'a2_{scheme}_trim';accent=f'a2_{scheme}_accent';basis=front_basis(g,roads);h=max(2.8,float(p['height_m']));v=seed(ident)
+    g=shape(f['geometry']).simplify(.16,preserve_topology=True);p=f['properties'];ident=f['id'];plan=self.plan.get(ident) or {'style':select_style(f),'scheme':seed(ident)%len(SCHEMES)};kind=plan['style'];scheme=plan['scheme'];body=f'a2_{scheme}_body';trim=f'a2_{scheme}_trim';accent=f'a2_{scheme}_accent';basis=front_basis(g,roads);h=max(2.8,float(p['height_m']));v=seed(ident)
     if not basis:
         # A park/island building can have no motor street. Give its longest real
         # footprint edge an entrance rather than omitting the whole building.
@@ -152,11 +256,21 @@ class Assemblies:
         ring=list(shapely.geometry.polygon.orient(poly,sign=1).exterior.coords);a,b=max(zip(ring,ring[1:]),key=lambda ab:math.dist(*ab));basis=(0,np.array(a),np.array(b),{'class':'none','id':None})
     _,fa,fb,road=basis;d=(fb-fa)/np.linalg.norm(fb-fa);out=np.array([d[1],-d[0]]);mid=(fa+fb)/2;yaw=math.atan2(d[1],d[0]);frontz=float(roads.sidewalk_z(*mid));base=frontz+.09;roof=base+h
     # Lidar ridge roof: walls stop at the measured eave and a real two-plane roof rises to the measured ridge.
-    L=self.lidar.get(ident);gable=None;lidar_flat=False
+    L=self.lidar.get(ident);gable=None;lidar_flat=False;measured=None;levels=None
+    # Roof colour: the aerial swatch of this roof when there is one (aerial.py), else the generator's defaults.
+    colour=f'roof_aerial_{self.aerial[ident]}' if ident in self.aerial else None;flat_mat=colour or 'roof'
     if L and L.get('shape')=='gable' and 'tower' not in kind and not kind.startswith('sunset'):
         eave_h=L['eave_m']-base;rise=L['ridge_m']-L['eave_m']
         if 2.6<=eave_h<=h+4 and .8<=rise<=8:h=eave_h;roof=base+h;gable=L
-    elif L and L.get('shape')=='flat' and L.get('roof_m') is not None and L.get('hard_fraction',0)>=.6 and 'tower' not in kind:
+    elif L and L.get('shape') in ('hip','pyramid','mansard','gambrel','shed')+(('complex',) if SURFACE_ROOFS else ()) and 'tower' not in kind:
+        # Other measured roofs: walls stop at the lowest roof edge, the measured planes (or surface) rise from there.
+        rf,top=measured_roof(L,g)
+        if rf is not None and 2.6<=top-base<=h+4 and .5<=rf.ridge-top<=12:h=top-base;roof=base+h;measured=rf;gable=L
+    elif L and L.get('tiers') and len(L['tiers'])>=2:
+        # Stepped building: every measured level is its own tier (podium, setbacks, penthouse), replacing inferred ones.
+        tops=[t['top_m'] for t in L['tiers']]
+        if 2.6<=tops[0]-base and tops[-1]-base<=max(h*2.2+6,h+12):levels=L['tiers'];h=tops[-1]-base;roof=base+h
+    if not gable and levels is None and L and L.get('shape')=='flat' and L.get('roof_m') is not None and L.get('hard_fraction',0)>=.6 and 'tower' not in kind:
         # Flat roof: the median of single-return roof cells inside the footprint, where the source height (OSM or
         # the 2010 survey median, standing on the front pavement) is more than 1 m off and the result is plausible.
         flat_h=L['roof_m']-base
@@ -182,20 +296,28 @@ class Assemblies:
     # Towers have a separate podium, shaft, inset top. Heights are source data;
     # setbacks are explicitly interpretation, not unavailable lidar roof sections.
     tiers=[(g,base,roof)]
-    if 'tower' in kind and h>25:
+    if levels:
+        tiers=[(g,base,levels[0]['top_m'])];prev=g
+        for lv in levels[1:]:
+            reg=shapely.make_valid(shapely.union_all([Polygon(r) for r in lv['rings']])).intersection(prev)
+            reg=shapely.union_all([q for q in polys(shapely.make_valid(reg)) if q.area>=12]) if not reg.is_empty else reg
+            if reg.is_empty or lv['top_m']<=tiers[-1][2]+1:break
+            tiers.append((reg,tiers[-1][2],lv['top_m']));prev=reg
+        roof=tiers[-1][2];h=roof-base
+    elif 'tower' in kind and h>25:
         podium=min(12.,h*.20);shaft=g.buffer(-min(1.6,math.sqrt(g.area)*.035),join_style=2);crown=shaft.buffer(-1.1,join_style=2)
         if not shaft.is_empty and not crown.is_empty:tiers=[(g,base,base+podium),(shaft,base+podium,roof-4),(crown,roof-4,roof)]
     placed=0;service_door=False;escape_used=False;gable_edges=[]
     for tier,(foot,low,high) in enumerate(tiers):
         if gable and tier==0:
-            gab=Gable(foot,gable,high,gable['ridge_m']-gable['eave_m']);simple=foot.simplify(2.0,preserve_topology=True)
+            gab=measured if measured is not None else Gable(foot,gable,high,gable['ridge_m']-gable['eave_m']);simple=foot.simplify(2.0,preserve_topology=True)
             for poly in polys(simple):
                 poly=shapely.geometry.polygon.orient(poly,sign=1)
                 for ring in [poly.exterior]+list(poly.interiors):
                     pts=list(ring.coords)
                     for a,b in zip(pts,pts[1:]):far.wall(a[:2],b[:2],low,high,body);gab.band(far,a[:2],b[:2],lambda p:high,body)
-            for half in gab.halves(simple):far.surface(half,gab.z,'slate')
-        else:far.prism(foot.simplify(2.0,preserve_topology=True),low,high,body,top='roof');mesh.surface(foot.buffer(-.04,join_style=2),high+.12,'roof')
+            for half in gab.halves(simple):far.surface(half,gab.z,(colour or 'slate') if gable.get('shape','gable') in ('gable','hip','pyramid','mansard','gambrel') else flat_mat)
+        else:far.prism(foot.simplify(2.0,preserve_topology=True),low,high,body,top=flat_mat);mesh.surface(foot.buffer(-.04,join_style=2),high+.12,flat_mat)
         tierfloors=max(1,round((high-low)/fh));tfh=(high-low)/tierfloors
         for poly in polys(foot):
             poly=shapely.geometry.polygon.orient(poly,sign=1);rings=[list(poly.exterior.coords)]+[list(r.coords) for r in poly.interiors]
@@ -233,7 +355,7 @@ class Assemblies:
                             elif kind not in ['glass_tower','curtain_tower'] and col%2!=(v+edge)%2:
                                 mesh.wall(aa+dd*cw*col,aa+dd*cw*(col+1),z,z+tfh,body);continue
                         elif tier==0 and floor==0 and 'tower' in kind:part='lobby_entry' if col%3==0 else 'lobby_retail'
-                        elif tier==0 and floor==0 and retail:part='shop/'+(['CAFE','BOOKS','LAUNDRY','MARKET'][v%4] if col==cells//2 and length>3 else 'plain')
+                        elif tier==0 and floor==0 and retail:part='shop/'+((self.sign_for(c) or ['CAFE','BOOKS','LAUNDRY','MARKET'][v%4]) if col==cells//2 and length>3 else 'plain')
                         elif tier==0 and floor==0 and front:
                             if col==cells-1:part='tunnel_entry' if sunset and floors>=2 and cells>=2 and g.covers(Point(c-nn*8.2)) else 'entry'
                             elif (sunset or (v%3==0 and not historic)) and col==0 and cw>2.3:part='garage'
@@ -282,7 +404,9 @@ class Assemblies:
             near=[self.neighbor_shapes[int(j)] for j in self.neighbor_tree.query(foot.buffer(.6)) if self.neighbors[int(j)]['id']!=ident]
             others=shapely.unary_union(near).buffer(.03,join_style=2) if near else Polygon()
             shingle=body.replace('_timber','')+'_shingle'
-            gab.build(mesh,foot,others,'slate',trim,lambda street:shingle if street and historic else body,gable_edges)
+            shape_=gable.get('shape','gable');pitched_mat=(colour or 'slate') if shape_ in ('gable','hip','pyramid','mansard','gambrel') else flat_mat
+            if shape_=='complex':gab.build(mesh,foot,others,pitched_mat,trim,lambda street:shingle if street and historic else body,gable_edges)
+            else:gab.build(mesh,foot,others,pitched_mat,trim,lambda street:shingle if street and historic else body,gable_edges,overhang=.15 if shape_ in ('mansard','shed') else .32)
             continue
         # Caps around all roof edges, including the party walls.
         coping=foot.buffer(.07,join_style=2);mesh.surface(coping.difference(foot.buffer(-.04,join_style=2)),high+.12,trim)
@@ -293,8 +417,8 @@ class Assemblies:
     if not inset.is_empty:
         c=np.array(inset.representative_point().coords[0]);part='chimney' if historic or sunset else 'plant'
         if gable:
-            if historic or v%2:self.put(ident+'/roof-chimney',kind+'/chimney' if historic else 'edwardian/chimney',c,float(gab.z(*c))-.45,yaw,scheme=scheme)
-            return {'id':ident,'archetype':kind,'scheme':scheme,'scheme_name':SCHEMES[scheme][0],'base_m':base,'height_m':h,'storeys_generated':floors,'roof_grammar':'ridge roof from USGS 3DEP lidar (eave, ridge, axis), slate shingles, chimney','roof_form':'gable lidar','ridge_m':gab.ridge,'kit_cells':placed,'year_built':p.get('year_built'),'use':p.get('use'),'setbacks_source':None}
+            if (historic or v%2) and gable.get('shape','gable') in ('gable','hip','pyramid','gambrel'):self.put(ident+'/roof-chimney',kind+'/chimney' if historic else 'edwardian/chimney',c,float(gab.z(*c))-.45,yaw,scheme=scheme)
+            return self.pitched_record(ident,kind,scheme,base,h,floors,gable,gab,placed,p,(historic or v%2) and gable.get('shape','gable') in ('gable','hip','pyramid','gambrel'))
         self.put(ident+'/roof-'+part,kind+'/'+part,c,roof+.15,yaw,scheme=scheme)
         q=c+d*1.4
         if inset.covers(Point(q)) and v%3==1:self.put(ident+'/skylight',kind+'/skylight',q,roof+.16,yaw,scheme=scheme)
@@ -311,7 +435,36 @@ class Assemblies:
                 for a,b in zip(pp,pp[1:]):
                     mesh.bar([*a,roof+1.15],[*b,roof+1.15],.025,'metal',4)
                     for t in np.arange(0,1,.2):q=np.array(a)*(1-t)+np.array(b)*t;mesh.bar([*q,roof+.17],[*q,roof+1.15],.018,'metal',4)
-    if gable:return {'id':ident,'archetype':kind,'scheme':scheme,'scheme_name':SCHEMES[scheme][0],'base_m':base,'height_m':h,'storeys_generated':floors,'roof_grammar':'ridge roof from USGS 3DEP lidar (eave, ridge, axis), slate shingles','roof_form':'gable lidar','ridge_m':gab.ridge,'kit_cells':placed,'year_built':p.get('year_built'),'use':p.get('use'),'setbacks_source':None}
+    if gable:return self.pitched_record(ident,kind,scheme,base,h,floors,gable,gab,placed,p,False)
+    if levels:return {'id':ident,'archetype':kind,'scheme':scheme,'scheme_name':SCHEMES[scheme][0],'base_m':base,'height_m':h,'storeys_generated':floors,'roof_grammar':'flat roofs on every level measured by USGS 3DEP lidar, parapets and roof plant','roof_form':'tiers lidar','tiers':[{'top_m':round(t[2],2),'area_m2':round(t[0].area,1)} for t in tiers],'kit_cells':placed,'year_built':p.get('year_built'),'use':p.get('use'),'setbacks_source':'USGS 3DEP lidar levels'}
     return {**({'height_source':'USGS 3DEP lidar roof median'} if lidar_flat else {}),'id':ident,'archetype':kind,'scheme':scheme,'scheme_name':SCHEMES[scheme][0],'base_m':base,'height_m':h,'storeys_generated':floors,'roof_grammar':'A3 seeded tar/parapet, bulkhead/gable/sawtooth/deck/duct; occasional masonry-tower tank','kit_cells':placed,'year_built':p.get('year_built'),'use':p.get('use'),'setbacks_source':'inferred from measured total height and footprint, lidar tier profiles unavailable' if len(tiers)>1 else None}
+
+SIGNS=[('CAFE',('cafe','coffee','tea','bakery','dessert','juice')),('BOOKS',('book','library','stationery','newsstand','comic')),
+       ('LAUNDRY',('laundr','dry_clean','tailor','alteration')),('MARKET',('grocery','market','convenience','supermarket','deli','liquor','food_store','specialty_food'))]
+def _sign_for(self,c):
+    """The shop sign the nearest place category (Overture or OSM, within 12 m of the shop front) asks for, or None."""
+    cats=getattr(self,'_cats',None)
+    if cats is None:
+        pts=[];kinds=[]
+        for f in getattr(self.roads,'a3_pois',[]):
+            cat=str(f.get('properties',{}).get('category') or f.get('properties',{}).get('tags',{}).get('shop') or f.get('properties',{}).get('tags',{}).get('amenity') or '').lower()
+            if cat:pts.append(shape(f['geometry']).representative_point());kinds.append(cat)
+        self._cats=cats=(STRtree(pts),pts,kinds) if pts else False
+    if not cats:return None
+    tree,pts,kinds=cats;k=tree.nearest(Point(c))
+    if k is None or pts[int(k)].distance(Point(c))>12:return None
+    for sign,words in SIGNS:
+        if any(w in kinds[int(k)] for w in words):return sign
+    return None
+Assemblies.sign_for=_sign_for
+
+def _pitched_record(self,ident,kind,scheme,base,h,floors,L,gab,placed,p,chimney):
+    shape_=L.get('shape','gable')
+    grammar={'gable':'ridge roof from USGS 3DEP lidar (eave, ridge, axis), slate shingles','hip':'hipped roof from USGS 3DEP lidar (hull walls, pitch, eave), slate',
+             'pyramid':'pyramid roof from USGS 3DEP lidar, slate','mansard':'mansard from USGS 3DEP lidar (steep lower band, level top), slate',
+             'gambrel':'gambrel from USGS 3DEP lidar (two pitches per side), slate','shed':'shed roof: the measured USGS 3DEP lidar plane',
+             'complex':'measured USGS 3DEP lidar roof surface (smoothed 1 m grid)'}[shape_]
+    return {'id':ident,'archetype':kind,'scheme':scheme,'scheme_name':SCHEMES[scheme][0],'base_m':base,'height_m':h,'storeys_generated':floors,'roof_grammar':grammar+(', chimney' if chimney else ''),'roof_form':shape_+' lidar','ridge_m':gab.ridge,'kit_cells':placed,'year_built':p.get('year_built'),'use':p.get('use'),'setbacks_source':None}
+Assemblies.pitched_record=_pitched_record
 
 if __name__=='__main__':style_plan()

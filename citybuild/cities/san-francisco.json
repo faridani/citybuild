@@ -168,7 +168,18 @@
       ]
     },
     "lidar": {
-      "ept": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/"
+      "ept": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/",
+      "surface_roofs": false,
+      "add_unmapped": false
+    },
+    "aerial": {
+      "service": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer",
+      "res_m": 0.5,
+      "licence": "Public domain (USGS The National Map: NAIP and high-resolution orthoimagery)"
+    },
+    "overture": {
+      "release": null,
+      "exclude_datasets": []
     }
   },
   "domain": {

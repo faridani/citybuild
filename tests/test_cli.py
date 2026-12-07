@@ -35,9 +35,11 @@ class Config(unittest.TestCase):
 
     def test_parser_knows_every_stage(self):
         p = cli.parser()
-        for cmd in ['init', 'fetch', 'prepare', 'kit', 'assets', 'palms', 'library', 'streetlib', 'lidar', 'generate',
-                    'render', 'survey', 'openbuild', 'overview', 'run', 'status', 'sources', 'cities']:
+        for cmd in ['init', 'fetch', 'prepare', 'kit', 'assets', 'palms', 'library', 'streetlib', 'lidar', 'aerial', 'overture', 'quality',
+                    'generate', 'render', 'survey', 'openbuild', 'overview', 'run', 'status', 'sources', 'cities']:
             self.assertTrue(p.parse_known_args([cmd, 'x'] if cmd == 'init' else [cmd])[0].func)
+        self.assertEqual(p.parse_args(['structure', 'bridge', 'Golden Gate Bridge']).kind, 'bridge')
+        self.assertEqual(p.parse_args(['import-cityjson', 'a.city.json', '--id', 'a', '--licence', 'CC0']).id, 'a')
 
     def test_sources_catalogue(self):
         cat = json.loads((Path(cli.__file__).parent / 'sources.json').read_text(encoding='utf-8'))
