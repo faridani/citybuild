@@ -1,5 +1,5 @@
 """Normalize public snapshots, reconcile attributes, and spatially partition the city."""
-import argparse, collections, math, re, time
+import argparse, collections, math, os, re, time
 import numpy as np
 from PIL import Image
 import shapely
@@ -60,17 +60,27 @@ def osm_geometry(e):
     except Exception:return None
 
 def elevation():
-    x0,y0,x1,y1=BOUNDS;out=np.full(((y1-y0)//2+1,(x1-x0)//2+1),-32768,dtype='<i2');deltas=[]
+    # Centimetres over the datum, -32768 for no data. int16 holds 327.67 m either side of the datum, enough for San
+    # Francisco; a city with higher ground (the East Bay hills reach 580 m) is stored as int32. No sample is dropped
+    # or wrapped for being high.
+    x0,y0,x1,y1=BOUNDS;out=np.full(((y1-y0)//2+1,(x1-x0)//2+1),-32768,dtype='<i4');deltas=[]
     for p in sorted((RAW/'elevation').glob('*.tif')):
         x,y=map(int,re.match(r'x(-?\d+)_y(-?\d+)',p.stem).groups());a=np.flipud(np.asarray(Image.open(p),dtype=np.float64))
-        valid=(a>-300)&(a<347.67)&np.isfinite(a);cm=np.where(valid,np.rint((a-DATUM)*100),-32768).astype('<i2');ny,nx=cm.shape;j=(y-y0)//2;i=(x-x0)//2
+        valid=(a>-300)&(a<9000)&np.isfinite(a);cm=np.where(valid,np.rint((a-DATUM)*100),-32768).astype('<i4');ny,nx=cm.shape;j=(y-y0)//2;i=(x-x0)//2
         old=out[j:j+ny,i:i+nx];both=(old!=-32768)&valid
         if both.any():deltas.append(float(np.max(np.abs(old[both].astype(float)-cm[both])))/100)
         # First canonical sample wins. All tile edges later reference this same mosaic.
         old[old==-32768]=cm[old==-32768]
-    DATA.mkdir(exist_ok=True);np.save(DATA/'elevation-cm.npy',out,allow_pickle=False)
-    write_json(DATA/'elevation.json',{'bounds_m':BOUNDS,'spacing_m':2,'shape':list(out.shape),'dtype':'little-endian int16','nodata':-32768,'datum_m':DATUM,'valid_samples':int((out!=-32768).sum()),'total_samples':out.size,'raw_overlap_max_difference_m':max(deltas,default=0),'source':SERVICE,'note':'2 m sampling is not a claim of native source resolution; see independent EPQS checks.'},True)
-    print('ELEVATION',out.shape,int((out!=-32768).sum()),flush=True)
+    lo=int(out.min(initial=32767,where=out!=-32768));hi=int(out.max())
+    if lo>=-32767 and hi<=32767:out=out.astype('<i2')
+    # Replaced atomically: a generator reading the old grid keeps it.
+    DATA.mkdir(exist_ok=True);tmp=DATA/'elevation-cm.tmp.npy';np.save(tmp,out,allow_pickle=False);os.replace(tmp,DATA/'elevation-cm.npy')
+    service=DATA/'elevation-cm.service.npy'
+    if service.exists():
+        # lidar_ground.py starts from its copy of the grid it merged into; that grid is gone, so the merge is made again.
+        service.unlink();print('ELEVATION: new grid; the lidar ground merge of the old one is dropped (run `citybuild lidar --ground` again)',flush=True)
+    write_json(DATA/'elevation.json',{'bounds_m':BOUNDS,'spacing_m':2,'shape':list(out.shape),'dtype':'little-endian '+str(out.dtype),'nodata':-32768,'datum_m':DATUM,'valid_samples':int((out!=-32768).sum()),'total_samples':out.size,'raw_overlap_max_difference_m':max(deltas,default=0),'source':SERVICE,'note':'2 m sampling is not a claim of native source resolution; see independent EPQS checks.'},True)
+    print('ELEVATION',out.shape,str(out.dtype),int((out!=-32768).sum()),flush=True)
 
 DOMAIN=CONFIG.get('domain',{})
 # Named places to record as landmarks: {name, lat, lon, radius_m, bridge?, reserve?}. A reserved landmark's buildings
