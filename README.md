@@ -78,7 +78,8 @@ single outline with several measured levels becomes one part per level. The buil
 classical and Beaux-Arts (rustication, pilasters, string courses, window hoods, arched ground floor), Gothic (lancets
 between buttresses), Romanesque (round arches), Art Deco (piers past the parapet, fluted round shafts) or modern
 (ribbon windows). Roofs OSM leaves uncoloured take their aerial colour, and every package records how far its top
-surface is from the survey. `--notable` adds single outlines OSM marks as notable.
+surface is from the survey. `--notable` adds single outlines OSM marks as notable; `--interesting` also adds civic,
+cultural, religious, school and hotel buildings, tall ones, heritage, domes and towers, and large named buildings.
 
 ![Landmarks measured and styled](docs/images/landmarks-measured.jpg)
 *Coit Tower (Art Deco, from Wikidata: fluted shaft), San Francisco City Hall (Beaux-Arts, mapped dome), Grace

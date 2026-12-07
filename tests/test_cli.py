@@ -88,6 +88,20 @@ class Engine(unittest.TestCase):
         for path in ENGINE.rglob('*.py'):
             py_compile.compile(str(path), doraise=True, cfile=str(Path(tempfile.gettempdir()) / 'citybuild-compile.pyc'))
 
+    def test_interesting_buildings(self):
+        sys.path.insert(0, str(ENGINE / 'openbuild'))
+        from interest import reasons
+        self.assertEqual(reasons({'building': 'church'}, 300), ['civic'])
+        self.assertEqual(reasons({'building': 'yes', 'amenity': 'library', 'name': 'Branch Library'}, 500), ['civic', 'named'])
+        self.assertEqual(reasons({'building': 'apartments', 'building:levels': '12'}, 900), ['tall'])
+        self.assertEqual(reasons({'building': 'yes', 'height': '31 m'}, 200), ['tall'])
+        self.assertEqual(reasons({'building': 'house', 'start_date': '1906'}, 150), ['heritage'])
+        self.assertEqual(reasons({'building': 'yes', 'roof:shape': 'dome'}, 120), ['roof'])
+        self.assertEqual(reasons({'building': 'yes', 'name': 'Corner Market'}, 250), [])       # named, but small
+        self.assertEqual(reasons({'building': 'church'}, 60), [])                              # under 100 m2
+        self.assertEqual(reasons({'building': 'garages', 'name': 'Garage Row'}, 900), [])      # dull unless tall
+        self.assertEqual(reasons({'building': 'house', 'start_date': '1962'}, 300), [])
+
 
 if __name__ == '__main__':
     unittest.main()
