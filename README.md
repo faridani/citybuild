@@ -239,7 +239,8 @@ every island the OpenStreetMap coastline draws), bridge corridors, landmarks and
 The geometry engine itself is city-neutral, and a city does not need a civic portal: `cities/east-bay.json` (Berkeley,
 Albany, El Cerrito, Emeryville, Oakland, Piedmont and Alameda) builds its buildings from OpenStreetMap and Overture
 footprints, measures their heights and roofs from the USGS 3DEP lidar (several survey collections per config; each tile
-reads the one that holds points there), picks styles from OpenStreetMap building types where no year is known, and
+reads the one its index says covers it, and the others, then older or wider fallback surveys, fill only the ground
+still without returns), picks styles from OpenStreetMap building types where no year is known, and
 continues San Francisco's tile grid so the two line up across the bay. Its hills rise to 581 m (Vollmer Peak), more than
 the 327.67 m over the datum a 16-bit centimetre grid holds, so its elevation grid is stored as int32 (San Francisco's
 stays int16):
