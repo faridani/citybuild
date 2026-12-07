@@ -100,6 +100,35 @@ class Aerial(unittest.TestCase):
         self.assertEqual(aerial_kit.SWATCHES[aerial_kit.swatch((140, 140, 136))][0], 'mid grey')
         self.assertEqual(len(aerial_kit.palette_entries()), len(aerial_kit.SWATCHES))
 
+    def test_exact_box_and_request_cache(self):
+        """The image request asks for the exact box (no aspect adjustment) and the cache is keyed by the request."""
+        import io
+        import tempfile
+        from unittest import mock
+        from PIL import Image
+        calls = []
+
+        class Reply(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def urlopen(req, timeout=None):
+            calls.append(req.full_url)
+            buf = io.BytesIO(); Image.new('RGB', (50, 20), (120, 110, 100)).save(buf, 'PNG')
+            return Reply(buf.getvalue())
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(aerial_kit.urllib.request, 'urlopen', urlopen), mock.patch.object(aerial_kit.time, 'sleep'):
+            img = aerial_kit.Imagery('https://example.invalid/ImageServer', Path(d), 37.7596, -122.4269, 88020., 111000.)
+            im, bx = img.image((0, 0, 100, 40), 2., 'tile')
+            img.image((0, 0, 100, 40), 2., 'tile')
+            self.assertEqual(len(calls), 1)                       # the second call comes from the cache
+            self.assertIn('adjustAspectRatio=false', calls[0])
+            self.assertIn('size=50%2C20', calls[0])
+            self.assertEqual((im.shape, bx), ((20, 50, 3), (0, 0, 100, 40)))
+            self.assertEqual(len(list(Path(d).glob('tile-*.png'))), 1)
+
 
 if __name__ == '__main__':
     unittest.main()
