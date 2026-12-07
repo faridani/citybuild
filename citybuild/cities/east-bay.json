@@ -153,6 +153,7 @@
         "max_area_km2": 40
       }
     ],
+    "coastline_islands": true,
     "bridges": [
       {
         "id": "bay-bridge-east",

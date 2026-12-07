@@ -234,7 +234,8 @@ citybuild: each workspace downloads its own copy with receipts.
 
 Everything city-specific lives in the config ([citybuild/cities/san-francisco.json](citybuild/cities/san-francisco.json)):
 origin and metres per degree, tile size and bounds, the open-data portal's datasets, the Overpass jobs and county
-boundary, the lidar collection, coastline seed, islands, bridge corridors, landmarks and named districts.
+boundary, the lidar collection, coastline seed, islands (listed by a point on each, or with `domain.coastline_islands`
+every island the OpenStreetMap coastline draws), bridge corridors, landmarks and named districts.
 The geometry engine itself is city-neutral, and a city does not need a civic portal: `cities/east-bay.json` (Berkeley,
 Albany, El Cerrito, Emeryville, Oakland, Piedmont and Alameda) builds its buildings from OpenStreetMap and Overture
 footprints, measures their heights and roofs from the USGS 3DEP lidar (several survey collections per config; each tile
