@@ -21,12 +21,17 @@ Each chunk (`region/<chunk>/`) holds:
   meet, and smooth normals; every triangle wound to face its normals, so engines that cull back faces show it;
 - one ground material with an embedded colour texture (512, 256 and 128 texels for the three LODs, 7.8 m a texel at
   LOD0): LANDFIRE 2024 cover shares per 30 m cell (rock, duff, forest floor, shrub, grass, snow, developed, water bed;
-  the uncovered share of a vegetated cell is bare duff), blurred across cells, then bare granite where the slope passes
+  the uncovered share of a vegetated cell is bare duff; developed cells are a share of lawn and trees with the rest a
+  muted grey, as towns look from above at 30 m: low intensity 35% lawn and 30% trees, road corridors 35% and 25%, high
+  intensity 10% lawn), blurred across cells, then bare granite where the slope passes
   34-52°, darker hollows and lighter ridges from the DEM's curvature, greener grass with height, and value noise in
   world coordinates. The DEM is fetched 12 samples and LANDFIRE 120 m beyond the chunk, so slope, curvature, blur and
   noise all meet the neighbour's without a seam. LOD1 and LOD2 add the forest canopy's colour by tree cover, for the
   distances where tree instances are not drawn;
-- water from NHDPlus HR (lakes flat at their surface, river areas and streams on the terrain, glaciers as snow);
+- water from NHDPlus HR: lakes flat at the DEM's own height inside them (3DEP is hydro-flattened; the shore itself
+  reads the bank, which had put Lake Tahoe 0.9 m high), river areas and streams on the terrain, glaciers as snow. The
+  flattened DEM ends a lake in a bank metres above the water: within 20 m of a lake, banks up to 6 m shelve down to it
+  (cliffs from 10 m stay), and gentle open ground within 30 m of a lake is beach sand, fading out 15 m under the water;
 - roads, tracks and trails from OpenStreetMap as draped ribbons;
 - tree instances from LANDFIRE tree cover and height (or from the lidar canopy with `--trees lidar`);
 - GNIS names, with the DEM's elevation at the point (the GNIS text files no longer carry one);

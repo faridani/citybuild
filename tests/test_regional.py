@@ -167,6 +167,37 @@ class Regional(unittest.TestCase):
                 x, y = (lon + 122.4269) * 88020., (lat - 37.7596) * 111000.
                 self.assertTrue(x0 <= x < x1 and y0 <= y < y1, v['name'])
 
+    def test_lakes_stand_at_their_flattened_surface_and_shores_shelve(self):
+        """A hydro-flattened lake at 0 m with a 3 m bank and a 12 m cliff: the water stands at the lake's own height (not
+        its shore's), the bank shelves to the water within 20 m and the cliff stays; developed roads read as lawn and
+        trees with grey."""
+        with tempfile.TemporaryDirectory() as d:
+            ws = self.workspace(d)
+            code = ('import sys;sys.path.insert(0,".");import numpy as np,chunk,json\n'
+                    'from shapely.geometry import box\n'
+                    'n,pad,step=40,4,8.;x0=y0=0.\n'
+                    'X,Y=np.meshgrid(x0+(np.arange(n+1+2*pad)-pad)*step,y0+(np.arange(n+1+2*pad)-pad)*step)\n'
+                    'z=np.where(Y<150,0.,np.where(X<150,3.,12.))\n'
+                    'lake=box(-100,-100,400,150)\n'
+                    'H=chunk.height_at(z,x0-pad*step,y0-pad*step,step)\n'
+                    'lv=chunk.lake_levels([lake],H,(x0-pad*step,y0-pad*step,x0+(n+pad)*step,y0+(n+pad)*step))\n'
+                    'ze,dist=chunk.ease_shores(z,pad,x0,y0,step,lv)\n'
+                    'at=lambda x,y:float(ze[int(round(y/step))+pad,int(round(x/step))+pad])\n'
+                    's=chunk.cover_shares(np.array([[25]]))[:,0,0]\n'
+                    'print(json.dumps({"level":round(lv[0][1],2),"bank":[at(48,152),at(48,160),at(48,176)],"cliff":at(248,160),'
+                    '"under":at(48,104),"dist":[round(float(dist[int(160/step)+pad,6+pad]),1),round(float(dist[int(104/step)+pad,6+pad]),1)],'
+                    '"road":{k:round(float(v),2) for k,v in zip(chunk.SHARES,s) if v}}))')
+            out = json.loads(self.run_code(code, ws))
+            self.assertEqual(out['level'], .05)                       # the flat lake, not the bank its shore reads
+            self.assertLess(out['bank'][0], 1.2)                      # one cell (8 m) from the water the 3 m bank is down to ~1 m...
+            self.assertLess(out['bank'][0], out['bank'][1])           # ...rises inland...
+            self.assertEqual(out['bank'][2], 3.0)                     # ...and is untouched from 20 m
+            self.assertEqual(out['cliff'], 12.0)                      # a cliff stays a cliff
+            self.assertAlmostEqual(out['under'], -.25, places=2)      # ground under the lake stays under its surface
+            self.assertGreater(out['dist'][0], 0)
+            self.assertLess(out['dist'][1], 0)                        # signed: negative under water
+            self.assertEqual(out['road'], {'forest': .25, 'herb': .35, 'developed': .4})
+
 
 if __name__ == '__main__':
     unittest.main()

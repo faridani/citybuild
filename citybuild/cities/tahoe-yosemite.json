@@ -255,32 +255,32 @@
       {
         "name": "tahoe-city-shore",
         "from": [
-          39.17051,
-          -120.13675
+          39.17169,
+          -120.13859
         ],
         "above_ground_m": 1.7,
         "to": [
-          39.145,
-          -120.155,
-          1531
+          39.14828,
+          -120.15563,
+          1560
         ],
         "lens": 28,
-        "note": "Tahoe City's beach south-east of the GNIS point, looking south-south-west along the west shore: the near shore and its pines on the right, the lake on the left, the horizon in the upper third"
+        "note": "Tahoe City's beach, 25 m inland of NHD's Lake Tahoe shoreline nearest the GNIS point, looking south-west 12 degrees left of the shore: the near shore and its pines on the right, the lake on the left, the horizon in the upper third"
       },
       {
         "name": "south-lake-tahoe",
         "from": [
-          38.94453,
-          -119.98546
+          38.94428,
+          -119.98358
         ],
-        "above_ground_m": 1.7,
+        "above_ground_m": 2.5,
         "to": [
-          38.93,
-          -120.07,
-          2200
+          38.93425,
+          -120.07358,
+          2041
         ],
         "lens": 35,
-        "note": "the water's edge north of Al Tahoe (GNIS), looking west across the lake's south end to Mount Tallac"
+        "note": "the beach north of Al Tahoe, 25 m inland of NHD's shoreline, eye 2.5 m up, looking west along the shore: the lake on the right, Mount Tallac left of centre"
       },
       {
         "name": "heavenly-ridge",
