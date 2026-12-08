@@ -185,7 +185,7 @@ class Facade:
     Gothic (lancets between buttresses), Romanesque and Mission (round arches), Art Deco (piers rising past the
     parapet, dark spandrels), modern (ribbon windows), or none (the plain punched facade)."""
     def __init__(self,p,lod):
-        self.kind=p.facade;self.wall=p.wall;self.trim=trim_of(p.wall);self.storey=max(2.6,p.storey);self.lod=lod
+        self.kind=p.facade;self.wall=p.wall;self.trim=getattr(p,'trim',None) or trim_of(p.wall);self.storey=max(2.6,p.storey);self.lod=lod
         self.shops=str(p.tags.get('building','')).lower() in ('commercial','retail') or 'shop' in p.tags
         self.style=getattr(p,'style',None)
         if self.style=='victorian':self.style='classical'
@@ -204,7 +204,9 @@ class Facade:
                 for z in np.arange(z0+self.storey,z1-.5,self.storey):self.cuboid(m,a,d,nrm,0,L,z-.05,z+.05,.07,'metal')
             return
         styled=self.style in ('classical','beaux_arts','gothic','romanesque','art_deco','modern')
-        if self.lod>=2 or (self.kind!='punched' and not styled) or L<2.5:m.quad([P(0,z0),P(L,z0),P(L,z1),P(0,z1)],self.wall);return
+        # Windows at every LOD the facade is drawn (lod0-2): lod2 keeps lod1's glass as flat quads, so a building seen at a
+        # distance is not a blank block.
+        if (self.kind!='punched' and not styled) or L<2.5:m.quad([P(0,z0),P(L,z0),P(L,z1),P(0,z1)],self.wall);return
         st=self.style;plain=self.kind!='punched'
         levels=1 if plain else max(1,round(H/self.storey));sh=H/levels
         pitch={'gothic':4.2,'romanesque':3.4,'art_deco':2.4,'beaux_arts':3.4,'classical':3.0}.get(st,2.7) if plain or st else 2.7
@@ -237,6 +239,22 @@ class Facade:
             m.quad([P(0,z0),P(L,z0),P(L,z1),P(0,z1)],self.wall)
             for h in holes:hx0,hz0,hx1,hz1=h.bounds;m.quad([P(hx0,hz0,-.03),P(hx1,hz0,-.03),P(hx1,hz1,-.03),P(hx0,hz1,-.03)],'glass')
             if self.lod==1:self.ornament(m,a,d,nrm,L,z0,z1,levels,sh,nb,pitch,margin,coarse=True)
+    def bands(self,m,a,b,z0,z1,off=.08):
+        """The far mesh's windows: one band per storey along a punched wall, from its first window to its last and from
+        sill to head (a shop floor's wide glazing on the ground storey), 0.08 m proud, in window_far (dark and matte, not
+        glass: from afar a pane reflecting the sky reads light, and an engine may draw glass apart), so a distant
+        building still reads as storeys of windows."""
+        L=float(np.linalg.norm(b-a))
+        if self.kind!='punched' or L<2.5 or z1-z0<2.6:return
+        d=(b-a)/L;nrm=np.array([d[1],-d[0]]);H=z1-z0;levels=max(1,round(H/self.storey));sh=H/levels
+        pitch={'gothic':4.2,'romanesque':3.4,'art_deco':2.4,'beaux_arts':3.4,'classical':3.0}.get(self.style,2.7)
+        nb=max(1,int((L-.6)//pitch));margin=(L-nb*pitch)/2;ww=min(1.25,pitch*.46)
+        P=lambda x,z:(*(a+d*x+nrm*off),z)
+        for lv in range(levels):
+            zl=z0+lv*sh
+            if lv==0 and self.shops:x0,x1,lo,hi=margin+pitch*.1,L-margin-pitch*.1,zl+.25,zl+min(sh*.8,3.2)
+            else:sill=max(.7,sh*.27);x0,x1,lo,hi=margin+(pitch-ww)/2,L-margin-(pitch-ww)/2,zl+sill,zl+sill+min(sh*.56,2.3)
+            if x1-x0>.3 and hi-lo>.3:m.quad([P(x0,lo),P(x1,lo),P(x1,hi),P(x0,hi)],'window_far')
     def ornament(self,m,a,d,nrm,L,z0,z1,levels,sh,nb,pitch,margin,coarse=False):
         """The style's relief: pilasters, buttresses, piers, string courses, rustication."""
         st=self.style;H=z1-z0;edges=[margin+pitch*k for k in range(nb+1)]
@@ -309,6 +327,7 @@ def build_part(m,p,lod,mode,ground,others):
             elif wins(q) and q.geometry.contains(in_pt) and q.geometry.boundary.distance(mid)<.05:h=max(h,q.top)
         return h
     detail=mode=='visual' and lod<3;fac=Facade(p,lod) if detail else None;seen_base=seen_eave=False
+    far=Facade(p,lod) if mode=='visual' and lod==3 and p.facade=='punched' else None    # the far mesh's window bands
     if on_posts(p):
         # A roof on columns (S3DB building=roof, colonnades, canopies): a slab at the roof, columns down to the ground.
         slab=max(z0,eave-.7) if p.base<=0 else z0;foot=max(zb,gmin-.3);rr=.32 if lod==0 else .45
@@ -343,6 +362,7 @@ def build_part(m,p,lod,mode,ground,others):
                 for p0,p1,ta,tb in edge_tops(a,b,r):
                     if max(ta-low,tb-low)<.01:continue
                     m.quad([(*p0,low),(*p1,low),(*p1,max(tb,low)),(*p0,max(ta,low))],p.wall)
+                if far is not None and L>=2.5 and eave-floor_>=2.6:far.bands(m,a,b,floor_,eave)
     for pc,(a,b,c) in r.pieces:m.surface(visible(pc),lambda x,y,a=a,b=b,c=c:a*x+b*y+c,p.roof)
     for verts,faces in r.faces:m.faces(verts,faces,p.roof)
     if p.base>0:

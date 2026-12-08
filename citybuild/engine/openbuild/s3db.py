@@ -24,6 +24,11 @@ MATERIAL={'concrete':((.50,.48,.44),.90),'stone':((.55,.52,.46),.93),'brick':((.
           'tiles':((.45,.26,.18),.80),'roof_tiles':((.45,.26,.18),.80),'slate':((.28,.31,.32),.91),'asphalt':((.24,.25,.25),.95),'tar_paper':((.22,.22,.22),.95),
           'gravel':((.42,.41,.38),.96),'granite':((.52,.50,.48),.90),'marble':((.74,.72,.68),.70),'sandstone':((.62,.54,.42),.92)}
 
+def is_monument(tags):
+    """A monument or place of worship: plain masonry unless storeys are mapped, and its own stone."""
+    return (str(tags.get('man_made','')).lower() in MONUMENT_MAN_MADE or str(tags.get('building','')).lower() in MONUMENT_BUILDING
+            or tags.get('amenity')=='place_of_worship')
+
 def num(v):
     """A length in metres from an OSM value ('260', '43.5 m', '30 ft'); None when absent or not a number."""
     try:
@@ -98,7 +103,7 @@ def resolve(parts,outline_tags,city,palette):
     out_levels=num(outline_tags.get('building:levels'));out_top=num(outline_tags.get('height'))
     storey=min(max(out_top/out_levels,2.8),4.5) if out_levels and out_top else None
     kind=str(outline_tags.get('building','')).lower()
-    monument=str(outline_tags.get('man_made','')).lower() in MONUMENT_MAN_MADE or kind in MONUMENT_BUILDING or outline_tags.get('amenity')=='place_of_worship'
+    monument=is_monument(outline_tags)
     default_storey=STOREY.get(kind,4.5 if outline_tags.get('historic') or outline_tags.get('amenity') in ('townhall','courthouse') else 3.4)
     for p in parts:
         t=p.tags;g=p.geometry;src=p.sources

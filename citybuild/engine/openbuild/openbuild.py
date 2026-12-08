@@ -25,7 +25,7 @@ sys.dont_write_bytecode=True
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from common import ROOT,WS,DATA,CODE,BLENDER,OPENBUILD_OUT
 import shapely
-import snapshot,s3db,lidarshape,wikidata,aerial_kit
+import snapshot,s3db,lidarshape,wikidata,aerial_kit,schemes
 from common import CONFIG,LAT,LON,EAST,NORTH
 from world import _role
 from shapely.geometry import shape,mapping,Point
@@ -33,7 +33,9 @@ from m2_common import export_package,H
 from mesh import PALETTE
 import geometry
 
-TOOL_FILES=['openbuild.py','snapshot.py','s3db.py','geometry.py','preview.py','builder.py','m2_common.py','m2_geometry.py','mesh.py','height.py','lidarshape.py','wikidata.py','../lidar_kit.py']
+TOOL_FILES=['openbuild.py','snapshot.py','s3db.py','schemes.py','geometry.py','preview.py','builder.py','m2_common.py','m2_geometry.py','mesh.py','height.py','lidarshape.py','wikidata.py','../lidar_kit.py']
+# 2: walls and trim from the tile generator's colour schemes (schemes.py); window glass in lod2; window bands in far.
+VERSION=2
 
 def slug(text):return re.sub(r'[^a-z0-9]+','-',text.lower()).strip('-')[:60] or 'building'
 
@@ -114,6 +116,12 @@ def main():
     parts=s3db.resolve(parts,target['tags'],city,PALETTE)
     facts=None if args.no_wikidata else wikidata.facts(target['tags'])
     apply_facts(parts,target['tags'],facts)
+    # Walls: a part's own OSM colour or material, else its outline's (mappers often tag only the outline), else Wikidata's
+    # (apply_facts), else the tile generator's scheme for the building it replaces (schemes.py); a monument keeps its stone.
+    own=s3db.material(PALETTE,'building',target['tags'],None)
+    for p in parts:
+        if own and p.wall=='stone':p.wall=own;p.sources['wall']='OSM building:colour or building:material of the outline'
+    colours=schemes.assign(parts,key,outline,city,schemes.style_plan(DATA),PALETTE,s3db.is_monument(target['tags']))
     lidar=None;G=None
     if args.lidar!='off':
         G=lidarshape.survey(key,outline,args.lidar_depth,args.lidar_res)
@@ -138,7 +146,8 @@ def main():
                       +([{'what':f'Lidar point cloud, octree depth {args.lidar_depth}, {G["points"]} points over the building','url':lidarshape.BASE,'licence':'Public domain (USGS 3DEP)','date_fetched':'cached EPT nodes, receipts in openbuild.json'}] if G is not None else [])
                       +([{'what':f'Facts of {facts["qid"]} ({facts.get("label")})','url':facts['url'],'licence':'CC0 1.0','date_fetched':'cached in downloads/wikidata'}] if facts and 'error' not in facts else []),
             'dimensions':[p.describe() for p in parts],'authored_dimensions':{'note':'None: every dimension comes from the data or from a rule in the OpenBuild engine, recorded per part in source_dimensions.'},
-            'generator_files':TOOL_FILES,'terrain_policy':'Retain underlying terrain; walls run 0.4 m below the lowest ground under each part.'}
+            'generator_files':TOOL_FILES,'terrain_policy':'Retain underlying terrain; walls run 0.4 m below the lowest ground under each part.',
+            'extra':{'openbuild_version':VERSION,'facade_colours':colours}}
     notes=['Massing follows the mapped OSM building parts (Simple 3D Buildings); its accuracy is the mapping\'s.','Windows, cornices, plinths, string courses and parapets are rules (Tools/OpenBuild/geometry.py), not surveyed facades.',
            'No interiors; openings are glazed recesses.']
     run=geometry.build(local,ground)
@@ -156,7 +165,7 @@ def main():
     manifest=export_package(out,source,build,notes)
     tool={f:hashlib.sha256((CODE/f).read_bytes()).hexdigest() for f in TOOL_FILES if (CODE/f).exists()}
     outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.glob('*')) if p.is_file() and p.name not in ('landmark.json','openbuild.json')}
-    receipt={'schema':'citybuild-openbuild/1','id':pid,'name':name,'target':key,'centre_lat_lon':[round(lat,7),round(lon,7)],'origin_enu_m':origin,'tool_sha256':tool,
+    receipt={'schema':'citybuild-openbuild/1','openbuild_version':VERSION,'facade_colours':colours,'id':pid,'name':name,'target':key,'centre_lat_lon':[round(lat,7),round(lon,7)],'origin_enu_m':origin,'tool_sha256':tool,
              'inputs':{'osm_snapshot':idx['inputs'],'city_tiles':city_receipts,'elevation':{'file':'data/elevation-cm.npy','sha256':snapshot.sha(DATA/'elevation-cm.npy')}},
              'osm_elements':{p.key:p.tags for p in parts},'parts':[p.describe() for p in parts],'outputs_sha256':outputs,
              'wikidata':facts,'aerial_roofs':aerial,'lidar':None if G is None else {'source':lidarshape.BASE,'mode':args.lidar,'depth':args.lidar_depth,'res_m':args.lidar_res,'points':G['points'],'nodes':G['receipts'],**lidar},
