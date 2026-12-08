@@ -68,7 +68,9 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    and after them the collections marked `{"url": ..., "fallback": true}`, read to the depth whose cells match the first
    collection's. Two surveys never mix in one place. Grids an older version cached are read again when they leave more
    than 1% of that land without returns (a city with one collection keeps them); so are OpenBuild's and the bridge
-   builder's survey boxes. `--ground` then merges the survey's open ground (surface within
+   builder's survey boxes. Raw nodes are cached as fetched. A response that is empty or broken (a point node without
+   its LAS header, JSON that does not parse) counts as a failed try and is never cached. A cached node like that, or
+   one laspy cannot read, is fetched again. `--ground` then merges the survey's open ground (surface within
    0.3 m of the ground, where the survey has returns) into the elevation grid (`lidar_ground.py`; the service grid is
    kept as `elevation-cm.service.npy`; ground beyond int16's range moves the grid to int32).
 6. **aerial** (`aerial.py`, `aerial_kit.py`): one colour per roof from public-domain orthoimagery (USGS NAIP Plus): the
