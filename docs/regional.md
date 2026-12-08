@@ -115,6 +115,16 @@ their SHA-256), so the chunks read OpenStreetMap locally at any number of worker
 queries Overpass, one request at a time per machine (`sources.osm.overpass_slots`, default 1), backing off for
 minutes when a server is busy: the public servers allow about two requests at a time per address.
 
+The USGS services (3DEP elevation, NHDPlus HR, LANDFIRE) answer 502 or 504 when ten or so requests come at once from
+one address, which ten chunk workers do. So:
+- **A cap per host:** every citybuild process of a user on a machine shares four requests at a time to each of those
+  hosts. Change the cap with `sources.fetch_slots` in the config (`{"host": n}`) or `CITYBUILD_FETCH_SLOTS`
+  (`host=n,host=n`). Other hosts are not capped.
+- **Retries when a server is busy:** a busy or briefly-down server gets at least 8 tries, whatever the caller allows.
+  Busy means a 429 or 5xx, a timeout, or a dropped connection. The waits run from 20 s, doubling to 5 minutes, each
+  scaled by a random 0.5 to 1.5 so many workers do not come back together. A `Retry-After` header is honoured. Other
+  errors keep the caller's short retries.
+
 Not built yet: towns at full detail (city configs for each), the landform packages, NLCD (LANDFIRE covers ground cover
 for now), and park and forest boundaries.
 

@@ -190,20 +190,25 @@ def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 _last = 0.
+# Requests at a time to one host, across every citybuild process of this user on the machine (host_slot): the USGS
+# ArcGIS services answer 502 or 504 when ten or so come at once from one address. sources.fetch_slots in the config
+# ({"host": n}) or CITYBUILD_FETCH_SLOTS ("host=n,host=n") change them; other hosts are not capped; Overpass has its own
+# (overpass_slot).
+HOST_SLOTS = {'elevation.nationalmap.gov': 4, 'hydro.nationalmap.gov': 4, 'lfps.usgs.gov': 4, 'epqs.nationalmap.gov': 2}
+# A server that is busy or briefly down (these codes, a timeout, a dropped connection) gets at least 8 tries, waiting
+# BACKOFF_S[0] seconds doubling to BACKOFF_S[1], each wait scaled by a random 0.5 to 1.5 so many workers do not come
+# back together (or as long as a Retry-After asks, up to 10 minutes); other errors keep the caller's retries and short
+# waits.
+TRANSIENT = (429, 500, 502, 503, 504)
+BACKOFF_S = (20., 300.)
 
 
-class overpass_slot:
-    """One of the machine's slots for a request to a public Overpass server: at most sources.osm.overpass_slots (default
-    1; CITYBUILD_OVERPASS_SLOTS overrides) at a time across every citybuild process of this user, held by an OS lock on
-    one of that many files in the temporary folder (the lock goes with a process that dies). The public servers allow
-    about two requests at a time per address, and a home connection is one address for every machine behind it."""
+class _slots:
+    """One of n machine-wide slots, held by an OS lock on one of n files in the temporary folder (the lock goes with a
+    process that dies)."""
 
-    def __init__(self):
-        try:
-            self.n = max(1, int(os.environ.get('CITYBUILD_OVERPASS_SLOTS') or CONFIG.get('sources', {}).get('osm', {}).get('overpass_slots', 1)))
-        except ValueError:
-            self.n = 1
-        self.f = None
+    def __init__(self, folder, n):
+        self.folder, self.n, self.f = folder, max(1, int(n)), None
 
     @staticmethod
     def _lock(f, on):
@@ -217,7 +222,7 @@ class overpass_slot:
 
     def __enter__(self):
         import tempfile
-        folder = Path(tempfile.gettempdir()) / 'citybuild-overpass'
+        folder = Path(tempfile.gettempdir()) / self.folder
         folder.mkdir(parents=True, exist_ok=True)
         while True:
             for k in range(self.n):
@@ -237,6 +242,50 @@ class overpass_slot:
             self.f.close()
 
 
+class overpass_slot(_slots):
+    """One of the machine's slots for a request to a public Overpass server: at most sources.osm.overpass_slots (default
+    1; CITYBUILD_OVERPASS_SLOTS overrides) at a time across every citybuild process of this user. The public servers
+    allow about two requests at a time per address, and a home connection is one address for every machine behind it."""
+
+    def __init__(self):
+        try:
+            n = int(os.environ.get('CITYBUILD_OVERPASS_SLOTS') or CONFIG.get('sources', {}).get('osm', {}).get('overpass_slots', 1))
+        except ValueError:
+            n = 1
+        super().__init__('citybuild-overpass', n)
+
+
+def host_slots(host):
+    """How many requests at a time this machine sends to a host (HOST_SLOTS, the config's sources.fetch_slots,
+    CITYBUILD_FETCH_SLOTS); None for no cap."""
+    caps = {**HOST_SLOTS, **CONFIG.get('sources', {}).get('fetch_slots', {})}
+    for item in (os.environ.get('CITYBUILD_FETCH_SLOTS') or '').split(','):
+        if '=' in item:
+            h, _, n = item.partition('=')
+            try:
+                caps[h.strip().lower()] = int(n)
+            except ValueError:
+                pass
+    n = caps.get(host.lower())
+    return max(1, int(n)) if n else None
+
+
+class host_slot(_slots):
+    """One of the machine's slots for a request to a capped host (host_slots)."""
+
+    def __init__(self, host, n):
+        super().__init__(str(Path('citybuild-slots') / re.sub(r'[^a-z0-9.-]', '_', host.lower())), n)
+
+
+def transient(exc):
+    """A server busy or briefly down: an HTTP status in TRANSIENT, a timeout or a dropped connection (not a 4xx)."""
+    import socket
+    import urllib.error
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in TRANSIENT
+    return isinstance(exc, (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError))
+
+
 def _overpass(url):
     return 'overpass' in urllib.parse.urlparse(url).netloc or url == CONFIG.get('sources', {}).get('osm', {}).get('overpass')
 
@@ -244,9 +293,12 @@ def _overpass(url):
 def fetch(url, path, body=None, retries=5, wait_cap=None, timeout=300):
     """An atomic payload plus checksum receipt is the cache unit. No partial reuse; a changed cache is an error.
     Requests to an Overpass server wait for a machine-wide slot (overpass_slot) and back off for minutes, not seconds;
-    wait_cap caps each wait between tries (seconds) and timeout each request."""
+    requests to a capped host (host_slots: the USGS services) wait for one of its slots; a busy server (transient) gets
+    at least 8 tries with long, jittered waits (BACKOFF_S). wait_cap caps each wait between tries (seconds) and timeout
+    each request."""
     global _last
     import contextlib
+    import random
     path = Path(path)
     receipt = path.with_suffix(path.suffix + '.request.json')
     request_hash = hashlib.sha256((url + '\n' + (body.decode() if body else '')).encode()).hexdigest()
@@ -257,12 +309,15 @@ def fetch(url, path, body=None, retries=5, wait_cap=None, timeout=300):
         raise RuntimeError(f'Cache changed: {path.name}; use a new CITY_SNAPSHOT rather than silently replacing a snapshot')
     path.parent.mkdir(parents=True, exist_ok=True)
     busy = _overpass(url)
-    for attempt in range(retries):
+    host = urllib.parse.urlparse(url).netloc.lower()
+    cap = None if busy else host_slots(host)
+    attempt = 0
+    while True:
         time.sleep(max(0, 1.15 - (time.monotonic() - _last)))
         _last = time.monotonic()
         try:
             req = urllib.request.Request(url, data=body, headers={'User-Agent': UA, 'Accept-Encoding': 'identity'})
-            with overpass_slot() if busy else contextlib.nullcontext():
+            with overpass_slot() if busy else host_slot(host, cap) if cap else contextlib.nullcontext():
                 with urllib.request.urlopen(req, timeout=timeout) as response:
                     data = response.read()
                     headers = dict(response.headers)
@@ -280,10 +335,21 @@ def fetch(url, path, body=None, retries=5, wait_cap=None, timeout=300):
             print(f'FETCH {rel(path)} {len(data):,} bytes', flush=True)
             return path
         except Exception as exc:
-            print(f'RETRY {attempt + 1}/{retries} {path.name}: {exc}', flush=True)
-            if attempt + 1 == retries:
+            slow = transient(exc) and not busy
+            budget = max(retries, 8) if slow else retries
+            attempt += 1
+            print(f'RETRY {attempt}/{budget} {path.name}: {exc}', flush=True)
+            if attempt >= budget:
                 raise
-            wait = min(300, 30 * 2 ** attempt) if busy else min(45, 3 * 2 ** attempt)
+            if busy:
+                wait = min(300, 30 * 2 ** (attempt - 1))
+            elif slow:
+                wait = min(BACKOFF_S[1], BACKOFF_S[0] * 2 ** (attempt - 1)) * random.uniform(.5, 1.5)
+                after = str(getattr(getattr(exc, 'headers', None) or {}, 'get', lambda k: None)('Retry-After') or '')
+                if after.isdigit():
+                    wait = max(wait, min(600., float(after)))
+            else:
+                wait = min(45, 3 * 2 ** (attempt - 1))
             time.sleep(min(wait, wait_cap) if wait_cap is not None else wait)
 
 
