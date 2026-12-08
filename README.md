@@ -88,6 +88,27 @@ candidates.
 *Coit Tower (Art Deco, from Wikidata: fluted shaft), San Francisco City Hall (Beaux-Arts, mapped dome), Grace
 Cathedral (Gothic lancets and buttresses), Sutro Tower and the Palace of Fine Arts, all built by citybuild.*
 
+**Walls and windows at every distance.** A landmark replaces a generated building in a street of them, so its walls
+come from the same place as theirs. In this order:
+- the part's own OSM `building:colour` or `building:material`;
+- else its outline's;
+- else Wikidata's material;
+- else the tile generator's colour scheme for the city building under it (its style plan, else the generator's seed of
+  that building's id), with the walls in the scheme's body and the trim in the scheme's trim.
+
+Monuments and places of worship keep their stone. Windows stay at every level of detail: `lod2` keeps `lod1`'s panes
+as flat quads, and the `far` mesh has one dark band per storey on each punched wall (`window_far`, matte, not glass),
+so a building far off still reads as storeys of windows. `landmark.json` says `openbuild_version` (2 from these) and
+`facade_colours` (the scheme and where it came from).
+
+![Before and after: lod0, lod2 and far](docs/images/openbuild-lods-before-after.jpg)
+*Civic Center Residence before (top: one pale stone and cream, no windows in `lod2` or `far`) and after (bottom: the
+generator's scheme for the building it replaces, windows in `lod2`, a band per storey in `far`).*
+
+![Wall colours](docs/images/openbuild-wall-colours.jpg)
+*Hotel Whitcomb (the generator's scheme), the Civic Auditorium (a scheme, and an OSM colour on one part), a store (its
+outline's OSM colour) and City Hall (its parts' OSM colours), at `lod0` and `far`.*
+
 ### Bridges, towers and open city models
 
 `citybuild structure bridge NAME` builds a suspension bridge from its OpenStreetMap deck line and the lidar profile

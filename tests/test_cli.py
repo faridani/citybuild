@@ -176,6 +176,75 @@ class Engine(unittest.TestCase):
             out = subprocess.run([sys.executable, '-B', '-c', code], cwd=str(ENGINE / 'openbuild'), env=env, capture_output=True, text=True, check=True).stdout.split()
             self.assertEqual(out, ['2', '0', 'True', 'True', 'True', 'True'])   # 2 held, the cut grew less than 1 m2; none outside: unchanged
 
+    def test_openbuild_keeps_the_generators_schemes(self):
+        """OpenBuild's colour schemes are the tile generator's, in the same order (a landmark takes the scheme of the
+        generated building it replaces)."""
+        import ast
+        src = (ENGINE / 'citynext' / 'a2_kit.py').read_text(encoding='utf-8')
+        node = next(n for n in ast.parse(src).body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', None) == 'SCHEMES')
+        sys.path.insert(0, str(ENGINE / 'openbuild'))
+        try:
+            import schemes
+        finally:
+            sys.path.remove(str(ENGINE / 'openbuild'))
+        self.assertEqual([list(s) for s in ast.literal_eval(node.value)], [list(s) for s in schemes.SCHEMES])
+
+    def test_openbuild_walls_and_windows_at_every_lod(self):
+        """A plain 20 x 12 m block 12 m tall (three 4 m storeys): with no colour of its own it takes the scheme of the city building under it
+        (the style plan's; without a plan entry the generator's seed of that building's id; with no building under it, the
+        seed of its OSM key), walls in the body and trim in the scheme's trim; its windows are glass at lod0, lod1 and
+        lod2, and the far mesh has one dark band per storey and wall; a part with an OSM colour, and a monument, keep
+        theirs."""
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            (ws / 'citybuild.json').write_text((ENGINE.parent / 'cities' / 'san-francisco.json').read_text())
+            (ws / 'data').mkdir()
+            __import__('numpy').save(ws / 'data' / 'elevation-cm.npy', __import__('numpy').zeros((4, 4), 'int16'))
+            code = ('import sys,json,collections;sys.path.insert(0,".")\n'
+                    'import m2_common as m,geometry,schemes,s3db\n'
+                    'from mesh import PALETTE\n'
+                    'from shapely.geometry import box,mapping\n'
+                    'def part(key,tags):\n'
+                    ' p=s3db.Part(key,box(0,0,20,12),tags,"building");p.base=0.;p.top=12.;p.shape="flat";p.roof_height=0.;p.levels=None;p.facade="punched";p.storey=4.0\n'
+                    ' p.wall=s3db.material(PALETTE,"building",tags,"stone");p.roof="concrete";p.style=None;return p\n'
+                    'out={}\n'
+                    'plain,coloured=part("way/1",{"building":"apartments"}),part("way/2",{"building":"apartments","building:colour":"#8a5a44"})\n'
+                    'city=[{"id":"c/1","geometry":mapping(box(-1,-1,21,13))}]\n'
+                    'out["plan"]=schemes.assign([plain,coloured],"way/1",box(0,0,20,12),city,{"c/1":{"style":"infill","scheme":7}},PALETTE,False)\n'
+                    'out["walls"]=[plain.wall,plain.trim,coloured.wall,getattr(coloured,"trim",None)]\n'
+                    'out["seed"]=schemes.assign([part("way/3",{})],"way/3",box(0,0,20,12),city,{},PALETTE,False)["scheme"]\n'
+                    'out["key"]=schemes.assign([part("way/4",{})],"way/4",box(0,0,20,12),[],{},PALETTE,False)["scheme"]\n'
+                    'church=part("way/5",{"amenity":"place_of_worship"});out["monument"]=[schemes.assign([church],"way/5",box(0,0,20,12),city,{},PALETTE,True)["kept"],church.wall]\n'
+                    'run=geometry.build([plain],lambda x,y:0.)\n'
+                    'for lod in range(4):\n'
+                    ' mm=m.Model("t",[0,0,0],".");run(mm,lod,"visual")\n'
+                    ' out[lod]={k:sum(len(a) for a in v)//3 for k,v in mm.m.parts.items() if v}\n'
+                    'out["colours"]=[PALETTE[plain.wall][0],PALETTE[plain.trim][0]]\n'
+                    'print(json.dumps(out,default=str))')
+            env = {**__import__('os').environ, 'CITYBUILD_WORKSPACE': str(ws)}
+            out = json.loads(subprocess.run([sys.executable, '-B', '-c', code], cwd=str(ENGINE / 'openbuild'), env=env, capture_output=True, text=True,
+                                            check=True).stdout.strip().split('\n')[-1])
+            sys.path.insert(0, str(ENGINE / 'openbuild'))
+            try:
+                import schemes
+            finally:
+                sys.path.remove(str(ENGINE / 'openbuild'))
+            self.assertEqual(out['plan']['scheme'], 7)                              # the style plan's scheme for c/1
+            self.assertEqual(out['plan']['parts'], ['way/1'])                        # the part with an OSM colour keeps it
+            self.assertEqual(out['walls'][0], out['plan']['wall'])
+            self.assertEqual(out['colours'], [schemes.SCHEMES[7][1], schemes.SCHEMES[7][2]])   # body and trim
+            self.assertTrue(out['walls'][2].startswith('ob_wall_') and out['walls'][2] != out['walls'][0])
+            self.assertIsNone(out['walls'][3])
+            self.assertEqual(out['seed'], schemes.seed('c/1') % 12)                  # no plan entry: the generator's seed
+            self.assertEqual(out['key'], schemes.seed('way/4') % 12)                 # no city building under it
+            self.assertEqual(out['monument'], ['monument: its stone', 'stone'])
+            for lod in ('0', '1', '2'):
+                self.assertGreater(out[lod].get('glass', 0), 0, lod)                 # windows at every facade LOD
+            self.assertEqual(out['2']['glass'], out['1']['glass'])                    # lod2 keeps lod1's panes
+            self.assertNotIn('glass', out['3'])
+            self.assertEqual(out['3']['window_far'], 2 * 4 * 3)                       # far: 3 storeys x 4 walls, one quad each
+            self.assertIn(out['walls'][0], out['3'])
+
     def test_interesting_buildings(self):
         sys.path.insert(0, str(ENGINE / 'openbuild'))
         from interest import reasons
