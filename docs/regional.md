@@ -21,12 +21,18 @@ Each chunk (`region/<chunk>/`) holds:
   meet, and smooth normals; every triangle wound to face its normals, so engines that cull back faces show it;
 - one ground material with an embedded colour texture (512, 256 and 128 texels for the three LODs, 7.8 m a texel at
   LOD0): LANDFIRE 2024 cover shares per 30 m cell (rock, duff, forest floor, shrub, grass, snow, developed, water bed;
-  the uncovered share of a vegetated cell is bare duff), blurred across cells, then bare granite where the slope passes
+  the uncovered share of a vegetated cell is bare duff; developed cells are a share of lawn and trees with the rest a
+  muted grey, as towns look from above at 30 m: low intensity 35% lawn and 30% trees, road corridors 35% and 25%, high
+  intensity 10% lawn), blurred across cells, then bare granite where the slope passes
   34-52Â°, darker hollows and lighter ridges from the DEM's curvature, greener grass with height, and value noise in
   world coordinates. The DEM is fetched 12 samples and LANDFIRE 120 m beyond the chunk, so slope, curvature, blur and
   noise all meet the neighbour's without a seam. LOD1 and LOD2 add the forest canopy's colour by tree cover, for the
   distances where tree instances are not drawn;
-- water from NHDPlus HR (lakes flat at their surface, river areas and streams on the terrain, glaciers as snow);
+- water from NHDPlus HR: lakes flat at the DEM's own height inside them (3DEP is hydro-flattened; the shore itself
+  reads the bank, which had put Lake Tahoe 0.9 m high), river areas and streams on the terrain, glaciers as snow. The
+  flattened DEM ends a lake in a bank metres above the water: within 20 m of a lake, banks up to 6 m shelve down to it
+  (cliffs from 10 m stay), and gentle open ground within 12 m of a lake is beach sand, fading out 10 m under the water;
+  roads, streams and trees stand on the terrain mesh as drawn (its LOD0 triangles), not on the finer DEM;
 - roads, tracks and trails from OpenStreetMap as draped ribbons;
 - tree instances from LANDFIRE tree cover and height (or from the lidar canopy with `--trees lidar`);
 - GNIS names, with the DEM's elevation at the point (the GNIS text files no longer carry one);
@@ -42,10 +48,18 @@ and are retried).
 
 `citybuild region-render` renders an aerial and every view in `region.views` whose camera and target both lie on the
 chunks given (`from` and `to` as latitude, longitude and metres above sea level, or `above_ground_m` for the camera; a
-camera is never put below the terrain). The Tahoe-Yosemite config has Tunnel View, Glacier Point and El Capitan Meadow
-for Yosemite, and for Tahoe Emerald Bay from Inspiration Point, Tahoe City's shore, South Lake Tahoe's beach towards
-Mount Tallac and Heavenly's ridge above Stateline (cameras at OpenStreetMap viewpoints and GNIS places, each checked for
-a clear line over the DEM). A render of Tahoe's chunks leaves Yosemite's views out and says so; with no view on the
+camera is never put below the terrain; `overlook: true` for a camera over open ground).
+
+The Tahoe-Yosemite config has these views, each checked for a clear line over the DEM:
+- **Yosemite:** Tunnel View, Glacier Point and El Capitan Meadow.
+- **Tahoe:**
+  - Emerald Bay from Inspiration Point;
+  - Tahoe City from the slope above it (west-north-west of the town);
+  - South Lake Tahoe from Heavenly's open slopes above Ski Run Boulevard, towards Mount Tallac;
+  - Heavenly's ridge above Stateline.
+
+All but El Capitan Meadow are overlooks. Their cameras stand at OpenStreetMap viewpoints, or where 3DEP's heights and
+LANDFIRE's canopy leave the eye 30 m or more over the ground ahead and the lines to the town and the lake open. A render of Tahoe's chunks leaves Yosemite's views out and says so; with no view on the
 chunks it renders two aerials. `renders/region/render.json` lists the views rendered and left out (and why), the trees
 drawn and any not drawn. Trees are street-library models: when the workspace has no street library
 (`paths.street-library` in `citybuild.json`) or it lacks the tree models, the command warns before and after the render,
@@ -56,8 +70,15 @@ streak. The renderer replaces it where the shading normal is steeper than 30-50Â
 wall back) with granite from 3D noise in world space (large and small patches, faint water stains, a little bump), so
 walls read as rock in every direction and chunks still meet; all ground also gets a grain and bump at metre scale,
 which the texels lack. An engine should do the same, blending a world-aligned or triplanar rock in by the normal's
-slope. A viewpoint is a clearing: the renderer leaves out the trees within 20 m of a camera on the ground and within
-60 m inside its lens's view (`trees_cleared_at_cameras` in render.json; the chunk data keeps them).
+slope.
+
+The region layer is the backdrop seen from afar: a 7.8 m ground cannot carry lawns, kerbs and driveways in front of a
+camera standing on it, and close-ups belong to full-detail destination tiles (stage 2 below). So its views are
+overlooks, with the eye 30 m or more over the ground in front. render.json gives each view's eye height over the
+highest ground 60 to 400 m ahead (`eye_over_ground_ahead_m`), and the render prints a note for any under 30 m. An
+overlook (`overlook: true`) is a clearing: the renderer leaves out the trees within 20 m of its camera and within 60 m
+inside its lens's view, so the view opens over the edge (`trees_cleared_at_cameras` in render.json; the chunk data
+keeps them). Other views keep every tree.
 
 What the views show today: the valley's shape, walls, forest and meadows in the right places, under a low sun with
 height-dependent haze. The big walls are smooth curtains because a 7.8 m heightfield cannot hold a vertical face (the

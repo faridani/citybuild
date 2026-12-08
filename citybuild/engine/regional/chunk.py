@@ -58,7 +58,13 @@ PALETTE = {'rg_ground': ([1., 1., 1.], .95), 'rg_snow': ([.80, .82, .85], .55), 
 # steep ground), curvature (darker hollows, lighter ridges) and value noise in world coordinates, so chunks meet.
 GROUND = {'rock': (.25, .235, .215), 'rock_dark': (.12, .113, .10), 'duff': (.16, .115, .07), 'forest': (.07, .058, .035),
           'shrub': (.13, .13, .075), 'grass_dry': (.29, .24, .12), 'grass_green': (.12, .155, .06), 'snow': (.78, .80, .83),
-          'developed': (.25, .24, .22), 'waterbed': (.10, .10, .085)}
+          'developed': (.15, .145, .135), 'waterbed': (.10, .10, .085), 'sand': (.36, .33, .27)}
+# LANDFIRE's developed classes, seen from above at 30 m: roofs, paving and the lawns and trees between them. Each is a
+# share of grass and forest, the rest developed ground (roads themselves come from OpenStreetMap as ribbons). 13-15
+# developed forest, 16 herbaceous, 17 shrubland, 22-24 low, medium and high intensity, 25 roads (a 30 m corridor).
+DEVELOPED = {13: {'forest': .55, 'herb': .15}, 14: {'forest': .55, 'herb': .15}, 15: {'forest': .55, 'herb': .15}, 16: {'herb': .70},
+             17: {'shrub': .60}, 22: {'herb': .35, 'forest': .30}, 23: {'herb': .25, 'forest': .15}, 24: {'herb': .10}, 25: {'herb': .35, 'forest': .25}}
+SHORE = {'reach_m': 20., 'bank_m': 6., 'cliff_m': 10., 'beach_m': 12., 'shallows_m': 10., 'beach_slope_deg': [8., 16.]}
 CANOPY = (.035, .05, .03)     # conifer forest seen from above: the far LODs' texture, where tree instances are not drawn
 SHARES = ['rock', 'duff', 'forest', 'shrub', 'herb', 'snow', 'developed', 'waterbed']
 MARGIN = 120          # metres of LANDFIRE fetched beyond the chunk, so the blurred cover meets the neighbour's
@@ -123,8 +129,17 @@ def cover_shares(evc):
         s[k][m] = p[m]; s[duff][m] = 1 - p[m]
     m = v == 100
     s[rock][m] = s[duff][m] = .5
-    for m, k in ((v == 31, rock), (v == 12, snow), ((v >= 13) & (v <= 30), developed), (v == 11, waterbed)):
+    for m, k in ((v == 31, rock), (v == 12, snow), (v == 11, waterbed)):
         s[:, m] = 0; s[k][m] = 1
+    for code in range(13, 31):
+        m = v == code
+        if not m.any():
+            continue
+        mix = DEVELOPED.get(code, {})
+        s[:, m] = 0
+        for key, share in mix.items():
+            s[SHARES.index(key)][m] = share
+        s[developed][m] = 1 - sum(mix.values())
     return s
 
 
@@ -150,10 +165,12 @@ def noise(x, y, scale, seed):
     return a + (b - a) * w
 
 
-def ground_texture(z, pad, x0, y0, step, evc, margin):
+def ground_texture(z, pad, x0, y0, step, evc, margin, water_dist=None):
     """Ground colour (linear RGB) on n x n texels between the chunk's DEM samples, rows south to north, and the forest
     share per texel. z carries `pad` samples beyond the chunk on every side and evc `margin` metres, so slope,
-    curvature and blurred cover meet the neighbour's."""
+    curvature and blurred cover meet the neighbour's. With water_dist (on z's samples: metres to a lake on land,
+    negative metres to the shore under water), gentle open ground within 12 m of a lake is beach sand, fading out 10 m
+    under the water (sandy shallows; the deep bed keeps its colour)."""
     from scipy import ndimage
     n = z.shape[0] - 1 - 2 * pad
     cell = (CHUNK + 2 * margin) / evc.shape[0]
@@ -174,6 +191,11 @@ def ground_texture(z, pad, x0, y0, step, evc, margin):
     rock = G['rock'] + (G['rock_dark'] - G['rock']) * (np.clip(fine * 1.6 - .5, 0, 1) * .7)[..., None]
     colour = {'rock': rock, 'herb': G['grass_dry'] + (G['grass_green'] - G['grass_dry']) * wet[..., None]}
     col = sum(w[k][..., None] * colour.get(name, G.get(name)) for k, name in enumerate(SHARES))
+    if water_dist is not None:
+        wd = ((water_dist[:-1, :-1] + water_dist[1:, :-1] + water_dist[:-1, 1:] + water_dist[1:, 1:]) / 4)[inner]
+        beach = np.where(wd >= 0, smoothstep(SHORE['beach_m'], 3., wd), smoothstep(-SHORE['shallows_m'], 0., wd)) * (1 - smoothstep(*SHORE['beach_slope_deg'], slope))
+        beach *= (1 - w[SHARES.index('forest')]) * (1 - w[SHARES.index('snow')])
+        col = col + (G['sand'] - col) * beach[..., None]
     bare = smoothstep(34., 52., slope) * (1 - .5 * w[SHARES.index('forest')]) * (1 - w[SHARES.index('snow')])
     col = col + (rock - col) * bare[..., None]
     shade = 1 + np.clip(-curv * 25, -.12, .08) + (fine - .5) * .16
@@ -260,6 +282,69 @@ def gnis(box):
     return sorted(out, key=lambda q: (q['class'], q['name']))
 
 
+# ------------------------------------------------------------------------------------------------------------ shores
+def lake_levels(lakes, H, box):
+    """Each lake's surface: the median of the DEM inside it, 15 m (or 3 m) clear of its shore and within `box`. USGS
+    DEMs are hydro-flattened, one height inside a lake's shore, while the shore itself reads the bank, which put the
+    water up to a metre above the lake. A lake too small for that takes its shore's median."""
+    import shapely
+    from shapely.geometry import box as sbox
+    clip = sbox(*box)
+    out = []
+    for g in lakes:
+        for p in getattr(g, 'geoms', [g]):
+            if p.geom_type != 'Polygon' or p.area < 4:
+                continue
+            level = None
+            for inset in (15., 3.):
+                core = p.buffer(-inset).intersection(clip)
+                if core.is_empty or core.area < 25:
+                    continue
+                bx0, by0, bx1, by1 = core.bounds
+                st = max(8., math.sqrt(core.area / 400.))
+                xs, ys = np.meshgrid(np.arange(bx0 + st / 2, bx1, st), np.arange(by0 + st / 2, by1, st))
+                inside = shapely.contains_xy(core, xs.ravel(), ys.ravel())
+                if inside.sum() >= 3:
+                    level = float(np.median(H(xs.ravel()[inside], ys.ravel()[inside])))
+                    break
+            if level is None:
+                c = np.asarray(p.exterior.coords)
+                level = float(np.median(H(c[:, 0], c[:, 1])))
+            out.append((p, level + .05))
+    return out
+
+
+def ease_shores(zp, pad, x0, y0, step, levels):
+    """A hydro-flattened DEM breaks at the shore: the land ends in a bank metres above the flat lake. Within 20 m of a
+    lake, banks up to 6 m (fading out by 10 m, so cliffs stay) shelve down to the water, and ground inside a lake that
+    stands above its surface goes under it. The lakes are whole (not cut to the chunk), so neighbours ease alike.
+    Returns the eased samples and each sample's signed distance in metres: to a lake on land, negative to the shore
+    under water."""
+    import shapely
+    from scipy import ndimage
+    n = zp.shape[0]
+    X, Y = np.meshgrid(x0 + (np.arange(n) - pad) * step, y0 + (np.arange(n) - pad) * step)
+    level = np.full(zp.shape, np.nan)
+    for p, lv in levels:
+        level[shapely.contains_xy(p, X.ravel(), Y.ravel()).reshape(zp.shape)] = lv
+    water = np.isfinite(level)
+    if not water.any():
+        return zp, np.full(zp.shape, 1e9)
+    dist, idx = ndimage.distance_transform_edt(~water, return_indices=True)
+    dist = dist * step
+    near = level[idx[0], idx[1]]
+    z = zp.copy()
+    under = water & (z > level - .3)
+    z[under] = level[under] - .3
+    h = z - near
+    w = np.clip(dist / SHORE['reach_m'], 0, 1)
+    w = w * w * (3 - 2 * w)
+    keep_cliffs = np.clip((SHORE['cliff_m'] - h) / (SHORE['cliff_m'] - SHORE['bank_m']), 0, 1)
+    land = ~water & (h > 0)
+    z[land] = (z - h * (1 - w) * keep_cliffs)[land]
+    return z, np.where(water, -ndimage.distance_transform_edt(water) * step, dist)
+
+
 # ------------------------------------------------------------------------------------------------------------ terrain
 def select(z, err, edge, base=64):
     """Grid points kept for a vertical error: a coarse lattice every `base` cells, every `edge`-th edge point, and every
@@ -315,6 +400,25 @@ def terrain(z, x0, y0, step, err, edge):
         v = np.vstack([v, np.asarray(sv, float)]); nrm = np.vstack([nrm, np.asarray(sn, float)])
     uv = np.column_stack([(v[:, 0] - x0) / CHUNK, 1 - (v[:, 1] - y0) / CHUNK])
     return {'rg_ground': (v, nrm, tri, uv)}, int(keep.sum())
+
+
+def mesh_heights(z, x0, y0, step, err, edge, H):
+    """Heights on the terrain's own LOD0 triangulation, as drawn (the same points and Delaunay as terrain()), and on
+    the DEM outside it. Roads, streams and trees stand on this: draped on the 7.8 m DEM instead, they floated up to
+    2.7 m over the mesh's flat triangles."""
+    from scipy.interpolate import LinearNDInterpolator
+    keep = select(z, err, edge)
+    jj, ii = np.nonzero(keep)
+    f = LinearNDInterpolator(np.column_stack([x0 + ii * step, y0 + jj * step]), z[jj, ii])
+
+    def g(x, y):
+        x, y = np.atleast_1d(np.asarray(x, float)), np.atleast_1d(np.asarray(y, float))
+        h = np.asarray(f(x, y), float)
+        bad = ~np.isfinite(h)
+        if bad.any():
+            h[bad] = H(x[bad], y[bad])
+        return h
+    return g
 
 
 def height_at(z, x0, y0, step):
@@ -423,13 +527,30 @@ def main():
     step = CHUNK / CELLS
     folder = OUT / name
     zp = dem(name, x0, y0, step, CELLS, PAD)
+    tile = sbox(x0, y0, x1, y1)
+    # Water first: each lake's surface from the DEM inside it, then the shores shelve into it (NHD's whole lakes, so
+    # neighbouring chunks ease their shared edge alike).
+    whole_lakes, areas, ice = [], [], []
+    for g, p in nhd(name, 'waterbody', (x0, y0, x1, y1)):
+        ftype = int(p.get('ftype') or 0)
+        if ftype in (390, 436):
+            whole_lakes.append(g)
+        elif ftype == 378 and not g.intersection(tile).is_empty:
+            ice.append(g.intersection(tile))
+    for g, p in nhd(name, 'area', (x0, y0, x1, y1)):
+        g = g.intersection(tile)
+        if not g.is_empty and int(p.get('ftype') or 0) in (460, 336):
+            areas.append(g)
+    padded = (x0 - PAD * step, y0 - PAD * step, x1 + PAD * step, y1 + PAD * step)
+    levels = lake_levels(whole_lakes, height_at(zp, padded[0], padded[1], step), padded)
+    zp, water_dist = ease_shores(zp, PAD, x0, y0, step, levels)
     z = zp[PAD:-PAD, PAD:-PAD]
     H = height_at(z, x0, y0, step)
     evc = landfire(name, 'EVC', x0, y0, CHUNK)
     evh = landfire(name, 'EVH', x0, y0, CHUNK)
-    colour, forest = ground_texture(zp, PAD, x0, y0, step, landfire(name, 'EVC', x0 - MARGIN, y0 - MARGIN, CHUNK + 2 * MARGIN, f'-m{MARGIN}'), MARGIN)
+    colour, forest = ground_texture(zp, PAD, x0, y0, step, landfire(name, 'EVC', x0 - MARGIN, y0 - MARGIN, CHUNK + 2 * MARGIN, f'-m{MARGIN}'), MARGIN,
+                                    water_dist)
     far = colour + (np.asarray(CANOPY) - colour) * (.85 * forest)[..., None]     # far LODs: the forest seen from above
-    tile = sbox(x0, y0, x1, y1)
     counts = {}
     for lod, (err, edge) in enumerate(zip(ERRORS, EDGE)):
         parts, kept = terrain(z, x0, y0, step, err, edge)
@@ -437,32 +558,24 @@ def main():
         tex = {'rg_ground': (jpeg(far if lod else colour, size), 'image/jpeg')}
         counts[f'terrain-lod{lod}'] = {'triangles': glb.write(folder / f'terrain-lod{lod}.glb.gz', parts, PALETTE, (x0, y0, 0), tex),
                                        'points': kept, 'texels': size}
-    # Water: lakes and reservoirs flat at their median surface; river areas and flowlines follow the DEM.
+    # Water: lakes and reservoirs flat at their surface (above); river areas and flowlines, roads and trees stand on the
+    # terrain mesh as drawn.
+    Hm = mesh_heights(z, x0, y0, step, ERRORS[0], EDGE[0], H)
     water = {}
-    lakes, areas, ice = [], [], []
-    for g, p in nhd(name, 'waterbody', (x0, y0, x1, y1)):
-        g = g.intersection(tile)
-        if g.is_empty:
-            continue
-        ftype = int(p.get('ftype') or 0)
-        (ice if ftype == 378 else lakes if ftype in (390, 436) else []).append(g)
-    for g, p in nhd(name, 'area', (x0, y0, x1, y1)):
-        g = g.intersection(tile)
-        if not g.is_empty and int(p.get('ftype') or 0) in (460, 336):
-            areas.append(g)
-
-    def lake_level(poly):
-        xs, ys = np.asarray(poly.exterior.coords)[:, 0], np.asarray(poly.exterior.coords)[:, 1]
-        level = float(np.median(H(xs, ys))) + .05
-        return lambda x, y: np.full(len(np.atleast_1d(x)), level)
-    for k, v in flat_polys(lakes, lake_level, 'rg_water').items():
-        water[k] = v
-    river = flat_polys(areas, lambda p: (lambda x, y: H(x, y) + .08), 'rg_water')
-    snow = flat_polys(ice, lambda p: (lambda x, y: H(x, y) + .1), 'rg_snow')
+    lakes = [(p.intersection(tile), lv) for p, lv in levels if not p.intersection(tile).is_empty]
+    for g, lv in lakes:
+        for k, (v, n, t) in flat_polys([g], lambda p, lv=lv: (lambda x, y: np.full(len(np.atleast_1d(x)), lv)), 'rg_water').items():
+            if k in water:
+                v0, n0, tri0 = water[k]
+                water[k] = (np.vstack([v0, v]), np.vstack([n0, n]), np.vstack([tri0, t + len(v0)]))
+            else:
+                water[k] = (v, n, t)
+    river = flat_polys(areas, lambda p: (lambda x, y: Hm(x, y) + .08), 'rg_water')
+    snow = flat_polys(ice, lambda p: (lambda x, y: Hm(x, y) + .1), 'rg_snow')
     flows = [(g, p) for g, p in nhd(name, 'flowline', (x0, y0, x1, y1)) if int(p.get('ftype') or 0) in (460, 336)]
     lines = [ln for g, _ in flows for ln in (getattr(g.intersection(tile), 'geoms', [g.intersection(tile)])) if ln.geom_type == 'LineString']
     widths = [3. for _ in lines]
-    streams = ribbons(lines, widths, H, .06, ['rg_water'] * len(lines))
+    streams = ribbons(lines, widths, Hm, .06, ['rg_water'] * len(lines))
     merged = {}
     for d in (water, river, snow, streams):
         for k, (v, n, t) in d.items():
@@ -487,7 +600,7 @@ def main():
             if piece.geom_type == 'LineString' and piece.length > 1:
                 paved = t.get('surface') in ('asphalt', 'paved', 'concrete') or hw in ('motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential')
                 rl.append(piece); rw.append(W[hw]); rm.append('rg_road' if paved else 'rg_trail' if W[hw] < 3 else 'rg_track')
-    counts['roads'] = {'triangles': glb.write(folder / 'roads.glb.gz', ribbons(rl, rw, H, .12, rm), PALETTE, (x0, y0, 0)), 'ways': len(rl)}
+    counts['roads'] = {'triangles': glb.write(folder / 'roads.glb.gz', ribbons(rl, rw, Hm, .12, rm), PALETTE, (x0, y0, 0)), 'ways': len(rl)}
     # Trees.
     receipts_lidar = []
     trees = None
@@ -495,7 +608,7 @@ def main():
         trees, receipts_lidar = lidar_trees(name, (x0, y0, x1, y1), H)
     source = 'USGS 3DEP lidar canopy height model' if trees is not None else 'LANDFIRE 2024 tree cover and height'
     if trees is None:
-        trees = landfire_trees(name, x0, y0, CHUNK, evc, evh, H)
+        trees = landfire_trees(name, x0, y0, CHUNK, evc, evh, Hm)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / 'trees.json.gz').write_bytes(gzip.compress(json.dumps({'fields': ['east_m', 'north_m', 'ground_m', 'height_m', 'crown_radius_m', 'class'],
                                                                      'source': source, 'trees': trees}, separators=(',', ':')).encode(), 6, mtime=0))

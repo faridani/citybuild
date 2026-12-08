@@ -207,7 +207,8 @@
           -119.5332,
           1900
         ],
-        "lens": 32
+        "lens": 32,
+        "overlook": true
       },
       {
         "name": "glacier-point",
@@ -221,7 +222,8 @@
           -119.5332,
           2300
         ],
-        "lens": 35
+        "lens": 35,
+        "overlook": true
       },
       {
         "name": "el-capitan-meadow",
@@ -250,37 +252,40 @@
           1898
         ],
         "lens": 24,
-        "note": "Inspiration Point (OpenStreetMap viewpoint node 342629488), 15 m north where the DEM gives a clear line over the bay and Fannette Island"
+        "note": "Inspiration Point (OpenStreetMap viewpoint node 342629488), 15 m north where the DEM gives a clear line over the bay and Fannette Island",
+        "overlook": true
       },
       {
-        "name": "tahoe-city-shore",
+        "name": "tahoe-city-overlook",
         "from": [
-          39.17051,
-          -120.13675
+          39.17297,
+          -120.15228
         ],
         "above_ground_m": 1.7,
         "to": [
-          39.145,
-          -120.155,
-          1531
+          39.15,
+          -120.06,
+          915
         ],
         "lens": 28,
-        "note": "Tahoe City's beach south-east of the GNIS point, looking south-south-west along the west shore: the near shore and its pines on the right, the lake on the left, the horizon in the upper third"
+        "overlook": true,
+        "note": "the slope 1.1 km west-north-west of Tahoe City at 2,066 m, 170 m over the lake, looking east-south-east over the town and down the lake: the ground 60 to 400 m ahead lies 30.7 m or more under the eye, and the lines to the town and the lake pass over LANDFIRE's canopy beyond the clearing (both checked on 3DEP's 10 m heights)"
       },
       {
-        "name": "south-lake-tahoe",
+        "name": "south-lake-overlook",
         "from": [
-          38.94453,
-          -119.98546
+          38.93838,
+          -119.93307
         ],
         "above_ground_m": 1.7,
         "to": [
-          38.93,
+          38.95,
           -120.07,
-          2200
+          950
         ],
-        "lens": 35,
-        "note": "the water's edge north of Al Tahoe (GNIS), looking west across the lake's south end to Mount Tallac"
+        "lens": 28,
+        "overlook": true,
+        "note": "Heavenly's open slopes above Ski Run Boulevard at 2,218 m, 320 m over the lake, looking west-north-west over South Lake Tahoe 4 km off and the lake, Mount Tallac on the left: the ground 60 to 400 m ahead lies 47 m or more under the eye, and the lines to the town and the lake pass over LANDFIRE's canopy beyond the clearing (both checked on 3DEP's 10 m heights)"
       },
       {
         "name": "heavenly-ridge",
@@ -295,7 +300,8 @@
           1898
         ],
         "lens": 28,
-        "note": "the viewpoint at 2,782 m on the ridge above Stateline (OpenStreetMap node 1109915966), looking west-north-west over South Lake Tahoe and the lake"
+        "note": "the viewpoint at 2,782 m on the ridge above Stateline (OpenStreetMap node 1109915966), looking west-north-west over South Lake Tahoe and the lake",
+        "overlook": true
       }
     ]
   },
