@@ -68,6 +68,48 @@ print(json.dumps({"z": {str(k): round(x, 2) for k, x in sorted(it.z.items())}, "
         self.assertEqual(out['entries'], ['street_stair'])
         self.assertTrue(out['walls'])
 
+    def test_an_island_platform_opens_onto_its_trackways(self):
+        """An island platform mapped as two halves, a heavy-metro track on each side and a stair from the street: the
+        platform's edges are open (no wall within the trackbed), each trackbed ends in a tunnel mouth at both ends,
+        one row of columns stands on the island's centre line, the stair has solid sides and a guarded street opening,
+        and the fit-out comes with its materials (rails, third rail and cover board, beams, glowing diffusers)."""
+        code = '''import sys;sys.path.insert(0,".")
+import json, numpy as np, build, reach
+from shapely.geometry import box, LineString, Point
+S = lambda osm, lv, kind, g: {"osm": osm, "levels": [lv], "geometry": g, "kind": kind, "tags": {}}
+T = lambda osm, y: {"osm": osm, "levels": [-1.], "geometry": LineString([(-20, y), (100, y)]), "tags": {"railway": "subway"}}
+d = {"spaces": [S("way/1", -1., "platform", box(0, 0, 80, 4.5)), S("way/2", -1., "platform", box(0, 4.5, 80, 9))],
+     "barriers": [], "openings": [], "fittings": [], "open": [], "tracks": [T("way/3", -1.6), T("way/4", 10.6)],
+     "connectors": [{"osm": "way/5", "levels": [-1., 0.], "geometry": LineString([(70, 4.5), (52, 4.5)]), "tags": {"highway": "steps", "incline": "down", "step_count": "40"}}]}
+class H:
+    def __call__(self, x, y): return np.zeros(np.shape(x)) if np.ndim(x) else 0.
+it = build.Interior("way/9", box(-25, -10, 105, 20), d, H(), {"kind": "none"}); it.rules, it.palette = build.RULES, build.PALETTE
+it.levels(); it.spaces(); it.tracks(); it.connectors(); it.build_connectors(); it.landings(); it.build_lifts()
+it.find_entries(); it.street_entries(); it.build_levels(); it.fittings()
+v, area, pieces = reach.check(it, build.RULES["cat"])
+plat = box(0, 0, 80, 9)
+edge = LineString([(5, 0), (75, 0)])
+wall = it.obstacles[-1.][0]
+cols = [f["geometry"]["coordinates"] for f in it.features if f["properties"].get("feature") == "column"]
+print(json.dumps({"reach": v["reachable_spaces"], "not_joined": v["connectors_not_joined"], "entries": [v["entries_joined"], v["entries"]],
+                  "edge_to_wall": round(wall.distance(edge), 2), "beds": len(it.trackbeds[-1.]),
+                  "mouths": len(it.tunnel_ends[-1.]), "columns": len(cols), "column_y": sorted({round(c[1], 1) for c in cols}),
+                  "materials": sorted(it.visual.parts), "street_cut": [round(x, 1) for x in __import__("shapely").geometry.shape(it.cuts[0]["geometry"]).bounds],
+                  "glow": it.palette["diffuser"][3]}))'''
+        out = json.loads(run(code, self.ws).strip().split('\n')[-1])
+        self.assertEqual(out['reach'], '2/2')
+        self.assertEqual((out['not_joined'], out['entries'][0]), ([], out['entries'][1]))
+        self.assertGreater(out['edge_to_wall'], 2.0)                 # the trackbed, not a wall, lies off the platform edge
+        self.assertEqual((out['beds'], out['mouths']), (2, 4))
+        self.assertEqual(out['column_y'], [4.5])                      # one row on the island's centre line
+        self.assertGreaterEqual(out['columns'], 5)
+        for m in ('rail', 'third_rail', 'cover_board', 'tunnel', 'beam', 'column', 'diffuser', 'handrail_metal', 'nosing', 'parapet', 'tactile', 'rubbing_strip'):
+            self.assertIn(m, out['materials'])
+        # The ground opens over the stair's open run only (its top at x = 70; its foot at 52 lies under the street).
+        self.assertGreater(out['street_cut'][0], 60.)
+        self.assertAlmostEqual(out['street_cut'][2], 70.35, places=1)
+        self.assertEqual(out['glow'], 1.0)
+
 
 if __name__ == '__main__':
     unittest.main()

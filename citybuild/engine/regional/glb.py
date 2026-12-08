@@ -22,10 +22,12 @@ def oriented(v, n, t):
     return t
 
 
-def write(path, parts, palette, origin, textures=None):
+def write(path, parts, palette, origin, textures=None, uv0=None):
     """parts: {material: (vertices N x 3 ENU, normals N x 3 ENU, triangles M x 3 int[, uv1 N x 2])}.
     textures: {material: (image bytes, mime type)}; such a material takes its base colour from the image through
-    TEXCOORD_1 (uv1, glTF convention: v = 0 at the image's top row). Returns the triangle count."""
+    TEXCOORD_1 (uv1, glTF convention: v = 0 at the image's top row). uv0: {material: N x 2} in place of the default
+    TEXCOORD_0 (east and north over 8 m). A palette entry (colour, roughness, glow) with glow > 0 is emissive: its
+    colour times glow. Returns the triangle count."""
     origin = np.asarray(origin, float)
     textures = textures or {}
     blob = bytearray()
@@ -53,7 +55,7 @@ def write(path, parts, palette, origin, textures=None):
         pos = np.column_stack([local[:, 0], local[:, 2], -local[:, 1]]).astype('<f4')
         nn = np.column_stack([n[:, 0], n[:, 2], -n[:, 1]])
         nn /= np.maximum(np.linalg.norm(nn, axis=1)[:, None], 1e-9)
-        uv = (np.column_stack([v[:, 0], -v[:, 1]]) / 8.).astype('<f4')
+        uv = (np.asarray(uv0[name], float) if uv0 and name in uv0 else np.column_stack([v[:, 0], -v[:, 1]]) / 8.).astype('<f4')
         a_pos = vec(pos, 'VEC3')
         accessors[a_pos].update({'min': pos.min(axis=0).tolist(), 'max': pos.max(axis=0).tolist()})
         attributes = {'POSITION': a_pos, 'NORMAL': vec(nn.astype('<f4'), 'VEC3'), 'TEXCOORD_0': vec(uv, 'VEC2')}
@@ -61,14 +63,15 @@ def write(path, parts, palette, origin, textures=None):
             attributes['TEXCOORD_1'] = vec(np.asarray(uv1, float).astype('<f4'), 'VEC2')
         accessors.append({'bufferView': add(t.astype('<u4').tobytes(), 34963), 'componentType': 5125, 'count': int(t.size), 'type': 'SCALAR'})
         a_idx = len(accessors) - 1
-        col, rough = palette.get(name, ([.5, .5, .5], .9))
+        col, rough, *glow = palette.get(name, ([.5, .5, .5], .9))
         pbr = {'baseColorFactor': [*map(float, col), 1.], 'metallicFactor': 0., 'roughnessFactor': float(rough)}
         if name in textures and uv1 is not None:
             data, mime = textures[name]
             images.append({'bufferView': add(bytes(data)), 'mimeType': mime})
             texs.append({'source': len(images) - 1, 'sampler': 0})
             pbr.update({'baseColorFactor': [1., 1., 1., 1.], 'baseColorTexture': {'index': len(texs) - 1, 'texCoord': 1}})
-        materials.append({'name': name, 'pbrMetallicRoughness': pbr})
+        materials.append({'name': name, 'pbrMetallicRoughness': pbr,
+                          **({'emissiveFactor': [min(1., float(c) * glow[0]) for c in col]} if glow and glow[0] > 0 else {})})
         meshes_prims.append({'attributes': attributes, 'indices': a_idx, 'material': k})
         triangles += len(t)
     doc = {'asset': {'version': '2.0', 'generator': 'citybuild-regional/1'}, 'scene': 0, 'scenes': [{'nodes': [0]}],
