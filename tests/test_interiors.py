@@ -121,16 +121,16 @@ print(json.dumps({"z": {str(k): round(x, 2) for k, x in sorted(it.z.items())}, "
 
     def test_spaces_the_map_closes(self):
         """A staff corridor (access=no) behind a mapped wall, a room reached only through it, a passage fenced off a
-        platform (access=permit), and a room between a public and a staff corridor: the room's rule door opens onto the
-        public corridor, though its edge with the staff corridor is longer; the closed spaces are listed apart, with
-        why, and every public space is reachable."""
+        platform (access=permit), and a room between the station's corridor (access=permit, but open to the station, as at
+        Civic Center) and the staff corridor: the room's rule door opens onto the more open corridor, though its edge with
+        the staff corridor is longer; the closed spaces are listed apart, with why, and every other space is reachable."""
         code = '''import sys;sys.path.insert(0,".")
 import json, numpy as np, build, reach
 from shapely.geometry import box, LineString
 S = lambda osm, lv, kind, g, access=None: {"osm": osm, "levels": [lv], "geometry": g, "kind": kind, "tags": {"access": access} if access else {}}
 W = lambda osm, lv, kind, line: {"osm": osm, "levels": [lv], "geometry": LineString(line), "kind": kind, "tags": {}}
 C = lambda osm, lv, line, inc, n=None: {"osm": osm, "levels": lv, "geometry": LineString(line), "tags": {"highway": "steps", "incline": inc, **({"step_count": str(n)} if n else {})}}
-d = {"spaces": [S("way/1", -1., "corridor", box(0, 0, 40, 6)), S("way/2", -1., "corridor", box(0, 6, 20, 30), "no"),
+d = {"spaces": [S("way/1", -1., "corridor", box(0, 0, 40, 6), "permit"), S("way/2", -1., "corridor", box(0, 6, 20, 30), "no"),
                 S("way/3", -1., "room", box(20, 6, 26, 16)), S("way/4", -1., "room", box(0, 30, 10, 36)),
                 S("way/5", -2., "platform", box(0, 0, 40, 6)), S("way/6", -2., "corridor", box(40, 0, 46, 6), "permit")],
      "barriers": [W("way/10", -1., "wall", [(0, 6), (20, 6)]), W("way/11", -2., "fence", [(40, 0), (40, 6)])],
@@ -146,10 +146,10 @@ door = [f["geometry"]["coordinates"] for f in it.features if f["properties"].get
 print(json.dumps({"reach": v["reachable_spaces"], "unreachable": v["unreachable"], "closed": sorted([c["space"], c["why"]] for c in v["closed"]),
                   "door": [round(x, 1) for x in door[0]]}))'''
         out = json.loads(run(code, self.ws).strip().split('\n')[-1])
-        self.assertEqual(out['reach'], '3/3')                                   # the public corridor, the room and the platform
+        self.assertEqual(out['reach'], '3/3')                                   # the station's corridor, the room and the platform
         self.assertEqual(out['unreachable'], [])
         self.assertEqual(out['closed'], [['way/2', 'access=no'], ['way/4', 'only through closed spaces'], ['way/6', 'access=permit']])
-        self.assertEqual(out['door'][1], 6.0)                                   # on the 6 m edge with the public corridor (y = 6),
+        self.assertEqual(out['door'][1], 6.0)                                   # on the 6 m edge with the station's corridor (y = 6),
         self.assertTrue(20 < out['door'][0] < 26)                               # not the 10 m one with the staff corridor (x = 20)
 
     def test_an_island_platform_opens_onto_its_trackways(self):
