@@ -1156,7 +1156,7 @@ def nave_floor(it, m, z):
 
 
 # ---------------------------------------------------------------------------------------------------------- fittings
-def shelving(it, a, d, L, inward, z, seed):
+def shelving(it, a, d, L, inward, z, seed, level=0.):
     """Shelf units 1.25 m wide, 2.1 m high and 0.45 m deep along a wall from a (L long, facing `inward`): sides, back,
     five boards, goods on the middle three (props); one box in collision."""
     H, D, Wd = HALL['shelf_m']
@@ -1184,7 +1184,7 @@ def shelving(it, a, d, L, inward, z, seed):
                     x += gw
         g = fitout.rect(c, d, Wd, D)
         it.coll.prism('shelf', g, z, z + H)
-        it.obstacles[0.].append(g)
+        it.obstacles[level].append(g)
     return n
 
 
@@ -1206,7 +1206,7 @@ def table(it, c, u, z, seed):
     it.obstacles[0.].append(g)
 
 
-def bistro(it, c, z, seed):
+def bistro(it, c, z, seed, level=0.):
     """A round cafe table (0.7 m across, 0.74 m high) on a pedestal with two chairs (props)."""
     r, h, _ = HALL['bistro_m']
     c = np.asarray(c, float)
@@ -1226,7 +1226,7 @@ def bistro(it, c, z, seed):
                 fitout.box3(it.props, 'balustrade', q + e * sx * .18 + d * sy * .18, e, .025, .025, z, z + .43)
     foot = fitout.rect(c, (1., 0.), 2 * r, 2 * r)
     it.coll.prism('seat', foot, z, z + h)
-    it.obstacles[0.].append(foot)
+    it.obstacles[level].append(foot)
 
 
 def interiors(it):

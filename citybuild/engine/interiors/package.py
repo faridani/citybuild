@@ -24,6 +24,8 @@ def sha(p):
 
 
 def level_name(it, q):
+    if q in getattr(it, 'level_names', {}):
+        return it.level_names[q]
     kinds = {s['kind'] for s in it.space if s['level'] == q}
     if 'platform' in kinds:
         rails = {t['tags'].get('railway') for t, *_ in it.trackbeds.get(q, [])}
@@ -115,6 +117,9 @@ def sheet(it, area, pieces, folder):
     ax.plot(xs, [float(it.H(*(c + u * x))) for x in xs], color='#2e7d32', lw=1.5, label='ground (street, plaza) along the axis')
     for q in sorted(it.floor):
         ax.text(-L / 2 - 18, it.z[q] + .3, f'{level_name(it, q)} {it.z[q]:.1f} m', fontsize=8)
+    lo, hi = ax.get_ylim()
+    if hi - lo < 3.:                     # one floor on level ground: a few metres round it (a flat range blows the figure up)
+        ax.set_ylim((lo + hi) / 2 - 3., (lo + hi) / 2 + 3.)
     ax.set_xlabel('metres along the long axis'); ax.set_ylabel('metres over the datum'); ax.legend(loc='lower right', fontsize=8)
     ax.set_title('Long section: floors (brown), platforms (grey), stairs (blue), escalators (orange); green: the ground above', fontsize=9)
     sp = folder / 'preview' / 'section.png'
@@ -171,7 +176,7 @@ def write(it, pid, key, tags, osm_path, t0):
         'levels': [{'index': q, 'name': level_name(it, q), 'floor_m': round(it.z[q], 2),
                     'ceiling_m': round(max(s['ceiling_m'] for s in it.space if s['level'] == q), 2),
                     'source': it.level_sources.get(q)} for q in sorted(it.floor, reverse=True)],
-        'street_m': round(it.z[0.], 2),
+        'street_m': round(it.street_m if getattr(it, 'street_m', None) is not None else it.z[0.], 2),
         'entries': entries_json(it), 'lights': it.lights,
         'materials': {k: material(v) for k, v in it.palette.items()},
         'rules': {k: v for k, v in it.rules.items() if k != 'cat'}, 'validation': validation, 'lod': LOD,
@@ -248,7 +253,7 @@ def skip(it, pid, key, tags, osm_path, data, census=None):
     what the map has (indoor.census) and which landmark shells the workspace has for it, so a pipeline knows not to try
     it again. Outputs of an earlier try are removed. Why, in turn: its mapped spaces are all at level 0 or above while
     an interior with host none builds only the levels below the street (a station; such a building needs its shell as
-    host, with a fit for mapped levels, not built yet); or its rooms are mapped as points; or it maps no space at all."""
+    host, which fits its mapped levels: mapped.py); or its rooms are mapped as points; or it maps no space at all."""
     folder = OUT / pid
     if folder.exists():
         for name in OUTPUTS:
@@ -265,8 +270,8 @@ def skip(it, pid, key, tags, osm_path, data, census=None):
     up, down = c.get('areas_level_0_or_above', 0), c.get('areas_below_ground', 0)
     if it.host.get('kind') == 'none' and up and not down:
         reason = (f"its {up} mapped space{'s' if up != 1 else ''} in the building {'are' if up != 1 else 'is'} at level 0 or above, and an "
-                  'interior with host none builds only the levels below the street (a station): it needs its shell as host, with a fit '
-                  'for mapped levels (not built yet)')
+                  'interior with host none builds only the levels below the street (a station): it needs its shell as host '
+                  '(--host landmark:<id>, one of shells), which fits its mapped levels')
     elif c.get('points') and not (up or down or c.get('areas_without_level')):
         reason = 'its rooms are mapped as points, not areas'
     else:

@@ -394,5 +394,127 @@ print(json.dumps({{"reach": v["reachable_spaces"], "galleries": sorted(s["name"]
         for m in ('path_tile', 'path_band', 'path_inlay', 'path_border', 'kerb', 'soil', 'water', 'pond_coping', 'rail_iron', 'leaf_mid', 'frond', 'lily_pad', 'staging', 'terracotta'):
             self.assertIn(m, out['materials'])
 
+    def test_mapped_levels_fitted_to_a_landmark_shell(self):
+        """A 60 x 30 m mall shell (walls rising from 11.5 m over a plinth, its glass 0.2 m behind them in rows 11.8 and
+        14.9 m up, a flat roof at 17.5 m) on ground sloping north, its rooms mapped on level 1: a shop with its entrance on
+        its front, a cafe, toilets, an unmarked unit, a restaurant, an area closed to the public, a sliver between two
+        rooms, an indoor way running out through the west wall, a lift to a level not built, a fountain, a stair within the
+        level, a shop on level 0 mapped as a point; a step-free door on the east wall and a door 1.6 m below the floor on
+        the south. The floor stands at the step-free door's street; that door opens (a host opening in the shell's wall and
+        plinth), the other stays closed and the way west ends at a closed door; the sliver joins a room and the concourse
+        fills the rest; the shop's door is where the map puts it; ceilings stay 0.9 m under the roof; every public space is
+        reachable and the closed area is listed apart; nothing stands outside the reservation and no shop's name is
+        written. A package with an authored arcade is a hall's, not this fit's."""
+        shell = self.ws / 'landmarks' / 'test-mall'
+        shell.mkdir(parents=True)
+        box_ = lambda x0, y0, x1, y1: {'type': 'Polygon', 'coordinates': [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
+        (shell / 'landmark.json').write_text(json.dumps({'schema': 'citybuild-landmark/1', 'position_enu_m': [0, 0, 0], 'reservation_footprint': box_(-1, -1, 61, 31),
+                                                         'authored_dimensions': {'note': 'none'}}))
+        other = self.ws / 'landmarks' / 'test-arcade'
+        other.mkdir(parents=True)
+        (other / 'landmark.json').write_text(json.dumps({'authored_dimensions': {'arcade_depth_m': 3.3}}))
+        code = f'''import sys;sys.path.insert(0,".")
+import json, numpy as np, shapely, build, indoor, mapped, package, glb
+from pathlib import Path
+from shapely.geometry import Point
+from common import ll, OUT
+tris = {{"stone": [], "trim": [], "glass": [], "ob_roof_test": []}}
+def quad(m, a, b, c, d): tris[m] += [[a, b, c], [a, c, d]]
+ring = [(0, 0), (60, 0), (60, 30), (0, 30), (0, 0)]
+for (x0, y0), (x1, y1) in zip(ring[:-1], ring[1:]):
+    quad("trim", (x0, y0, 9.5), (x1, y1, 9.5), (x1, y1, 11.5), (x0, y0, 11.5))
+    quad("stone", (x0, y0, 11.5), (x1, y1, 11.5), (x1, y1, 17.5), (x0, y0, 17.5))
+    L = np.hypot(x1 - x0, y1 - y0); d = np.array([x1 - x0, y1 - y0]) / L; n = np.array([d[1], -d[0]])
+    for s in np.arange(2., L - 2., 4.):
+        a, b = np.array([x0, y0]) + d * s - n * .2, np.array([x0, y0]) + d * (s + 1.5) - n * .2
+        for z0, z1 in ((11.8, 13.9), (14.9, 16.9)):
+            quad("glass", (*a, z0), (*b, z0), (*b, z1), (*a, z1))
+quad("ob_roof_test", (0, 0, 17.5), (60, 0, 17.5), (60, 30, 17.5), (0, 30, 17.5))
+parts = {{}}
+for m, t in tris.items():
+    T = np.asarray(t, float).reshape(-1, 3, 3)
+    nn = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); nn = nn / np.linalg.norm(nn, axis=1)[:, None]
+    parts[m] = (T.reshape(-1, 3), np.repeat(nn, 3, axis=0), np.arange(len(T) * 3).reshape(-1, 3))
+glb.write(Path(r"{shell}") / "lod0.glb.gz", parts, {{}}, (0, 0, 0))
+G = lambda pts: [dict(zip(("lon", "lat"), ll(x, y))) for x, y in pts]
+B = lambda x0, y0, x1, y1: G([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)])
+W = lambda i, g, **t: {{"type": "way", "id": i, "geometry": g, "tags": t}}
+N = lambda i, x, y, **t: {{"type": "node", "id": i, **dict(zip(("lon", "lat"), ll(x, y))), "tags": t}}
+tags = {{"building": "yes", "shop": "mall", "name": "Test Mall"}}
+els = [W(100, B(0, 0, 60, 30), **tags),
+       W(101, B(.5, 18, 20, 29.5), indoor="room", level="1", shop="clothes", name="Shop A Name"),
+       W(102, B(20, 18, 40, 29.5), indoor="room", level="1", amenity="cafe"),
+       W(103, B(40, 22, 48, 29.5), indoor="room", level="1", amenity="toilets"),
+       W(104, B(.5, .5, 30, 12), indoor="room", level="1", ref="104"),
+       W(105, B(30, .5, 40, 12), indoor="yes", level="1", access="no"),
+       W(106, B(48.8, 22, 59.5, 29.5), indoor="room", level="1", amenity="restaurant"),
+       W(110, G([(-10, 15), (58, 15)]), highway="footway", indoor="yes", level="1"),
+       W(131, B(50, 4, 53, 7), amenity="fountain", indoor="yes", level="1"),
+       W(132, G([(10, 14), (10, 16)]), highway="steps", level="1", step_count="3", incline="up"),
+       N(120, 60, 15, entrance="main", automatic_door="yes", wheelchair="yes"),
+       N(121, 5, 0, entrance="yes", level="1"),
+       N(122, 10, 18, entrance="yes", level="1"),
+       N(130, 45, 5, highway="elevator", level="0;1"),
+       N(133, 30, -.3, shop="gift", level="0", name="Shop B Name")]
+outline = indoor.geometry(els[0])
+data = indoor.parse(els, outline); data["open"] = []
+class H:
+    def __call__(self, x, y): return 10. + .1 * np.asarray(y, float) if np.ndim(x) else 10. + .1 * y
+host = {{"kind": "landmark", "id": "test-mall"}}
+it = build.Interior("way/100", outline, data, H(), host)
+it.rules, it.palette, it.elements, it.building, it.osm_via = {{**build.RULES, "mall": mapped.MALL}}, build.PALETTE, els, tags, None
+it.shell = mapped.read_host(Path(r"{shell}"), host, outline)
+mapped.prepare(it); mapped.entries(it); mapped.build(it)
+it.host = {{**host, "fit": mapped.fit_record(it)}}
+osm = OUT / "osm.json"; osm.parent.mkdir(parents=True, exist_ok=True); osm.write_text(json.dumps({{"elements": els}}))
+doc = package.write(it, "test-mall-interior", "way/100", tags, osm, 0.)
+folder = OUT / "test-mall-interior"
+text = "".join(p.read_text(encoding="utf-8") for p in sorted(folder.glob("*.json")) + [folder / "plan.geojson", folder / "cuts.geojson"])
+v = doc["validation"]
+sp = {{s["id"]: s for s in it.space}}
+door = [f for f in it.features if f["properties"].get("feature") == "opening" and f["properties"].get("room") == "way/101"]
+print(json.dumps({{"z": {{str(k): round(z, 2) for k, z in it.z.items()}}, "fit": doc["host"]["fit"], "reach": v["reachable_spaces"], "unreachable": v["unreachable"],
+                  "closed": [[c["space"], c["why"]] for c in v["closed"]], "outside": v["outside_host_vertices"],
+                  "uses": {{k: s["use"] for k, s in sp.items() if not k.startswith("rule/")}}, "concourse": sum(1 for k in sp if k.startswith("rule/concourse")),
+                  "sliver_joined": any(s["geometry"].buffer(.01).contains(Point(48.4, 25)) for s in it.space),
+                  "cuts": [[f["properties"]["kind"], f["properties"]["host_part"], f["properties"]["sill_m"], f["properties"]["top_m"], f["properties"]["source"]] for f in it.cuts],
+                  "entries": [e["id"] for e in doc["entries"]], "door_source": [f["properties"]["source"] for f in door],
+                  "door_at": [[round(c, 1) for c in f["geometry"]["coordinates"]] for f in door],
+                  "ceilings": sorted({{round(s["ceiling_m"], 2) for s in it.space}}), "notes": it.notes, "names": [n for n in ("Shop A Name", "Shop B Name") if n in text],
+                  "materials": sorted(it.visual.parts), "props": sorted(it.props.parts), "benches": sum(1 for i in it.instances if i["asset"] == "bench"),
+                  "applies": [mapped.applies(Path(r"{shell}")), mapped.applies(Path(r"{other}"))], "levels": [l["name"] for l in doc["levels"]], "street": doc["street_m"]}}))'''
+        out = json.loads(run(code, self.ws).strip().split('\n')[-1])
+        self.assertEqual(out['z'], {'1.0': 11.5})                                     # the street at the step-free door: 10 + 0.1 * 15
+        self.assertEqual(out['street'], 11.5)
+        self.assertEqual(out['levels'], ['street level'])
+        self.assertEqual(out['fit']['kind'], 'mapped_levels')
+        self.assertEqual(out['fit']['facade_base_m'], 11.5)
+        self.assertEqual(out['fit']['roof_m'], 17.5)
+        self.assertEqual(out['fit']['window_rows_m'], [11.8, 14.9])
+        self.assertEqual([d['source'] for d in out['fit']['doors_closed']], ['node/121'])   # its street is 1.6 m below the floor
+        self.assertEqual(out['fit']['neighbour_doors'], ['way/110'])
+        self.assertEqual(out['entries'], ['node-120'])
+        self.assertEqual(out['cuts'], [['host_opening', 'door', 11.5, 14.2, 'node/120']])
+        self.assertEqual(out['uses'], {'way/101': 'shop', 'way/102': 'food', 'way/103': 'toilets', 'way/104': 'shop', 'way/105': 'closed', 'way/106': 'food'})
+        self.assertEqual(out['concourse'], 1)
+        self.assertTrue(out['sliver_joined'])                                         # the 0.8 m gap between two rooms went to one of them
+        self.assertEqual(out['reach'], '6/6')                                         # five rooms and the concourse
+        self.assertEqual(out['unreachable'], [])
+        self.assertEqual(out['closed'], [['way/105', 'access=no']])
+        self.assertEqual(out['door_at'], [[10.0, 18.0]])                              # the shop's door at its mapped entrance
+        self.assertEqual(out['door_source'], ['the mapped entrance on its front'])
+        self.assertEqual(out['ceilings'], [15.1, 16.0])                               # rooms 3.6 m up; the concourse 4.5 m (0.9 m under the roof: 16.6)
+        self.assertEqual(out['outside'], 0)
+        self.assertEqual(out['names'], [])
+        self.assertGreater(out['benches'], 0)
+        self.assertTrue(any('level 0: 1 places mapped as points only' in n for n in out['notes']))
+        self.assertTrue(any('stairs left out' in n and 'way/132' in n for n in out['notes']))
+        for m in ('glass', 'frame_bronze', 'shop_base', 'shop_fascia', 'sign_blank', 'wall_plaster', 'wall_base', 'ceiling', 'floor_terrazzo', 'shop_floor',
+                  'pond_coping', 'water', 'luminaire', 'diffuser'):
+            self.assertIn(m, out['materials'])
+        for m in ('shelf', 'counter_wood', 'seat'):
+            self.assertIn(m, out['props'])
+        self.assertEqual(out['applies'], [True, False])
+
 if __name__ == '__main__':
     unittest.main()

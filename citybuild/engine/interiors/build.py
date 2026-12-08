@@ -403,7 +403,7 @@ class Interior:
             # where the connector passes through it.
             s_up = min(s_bot, max(s_top + .5, fitout.s_at(K, zt - RULES['soffit_clear_m'] - RULES['slab_m'])))
             c['open_run_m'] = s_up
-            if top_lv != 0.:
+            if top_lv != getattr(self, 'street_level', 0.):        # a station's level 0 is the street: no well in it
                 self.holes.setdefault(top_lv, []).append(span(s_top, s_up, half + .15))
             zc_b = self.ceiling_z(bot_lv)
             shaft = zt > zc_b + .05
@@ -987,6 +987,9 @@ def main():
     ap.add_argument('--osm-extract', nargs='+', default=[], metavar='FILE',
                     help='read OpenStreetMap from these extracts (.osm.pbf) instead of Overpass (as sources.osm.extracts does)')
     ap.add_argument('--overpass', action='store_true', help='ask Overpass even where the workspace has extracts (three tries, short waits)')
+    ap.add_argument('--fit', choices=('auto', 'hall', 'glasshouse', 'mapped'), default='auto',
+                    help="with a landmark host: how the interior fits its shell (auto: a glasshouse for a conservatory, the hall for a "
+                         "package with an authored arcade, otherwise the mapped levels)")
     a = ap.parse_args()
     t0 = time.time()
     import osm_local
@@ -1005,7 +1008,26 @@ def main():
     it = Interior(a.osm, outline, data, Ground(), host)
     it.rules, it.palette = RULES, PALETTE
     it.osm_via = source.via() if source is not None else None
-    if host['kind'] == 'landmark' and tags.get('building') in ('conservatory', 'greenhouse'):
+    fit = a.fit
+    if host['kind'] == 'landmark' and fit == 'auto':
+        import mapped
+        from common import LANDMARKS
+        fit = 'glasshouse' if tags.get('building') in ('conservatory', 'greenhouse') else 'mapped' if mapped.applies(LANDMARKS / host['id']) else 'hall'
+    if host['kind'] == 'landmark' and fit == 'mapped':
+        # Mapped levels fitted to an OpenBuild shell (mapped.py): the shell's package is read, never written.
+        import mapped
+        from common import LANDMARKS
+        it.elements, it.building = elements, tags
+        it.shell = mapped.read_host(LANDMARKS / host['id'], host, outline)
+        it.rules = {**RULES, 'mall': mapped.MALL}
+        mapped.prepare(it)
+        if not it.space:
+            import package
+            package.skip(it, pid, a.osm, tags, path, data, indoor.census(elements, outline))
+            return
+        mapped.entries(it); mapped.build(it)
+        it.host = {'kind': 'landmark', 'id': host['id'], 'schema': it.shell['schema'], 'package_sha256': it.shell['sha256'], 'fit': mapped.fit_record(it)}
+    elif host['kind'] == 'landmark' and fit == 'glasshouse':
         # A glasshouse fitted to a landmark's shell (glasshouse.py): the shell's package is read, never written.
         import glasshouse
         from common import LANDMARKS
@@ -1017,7 +1039,7 @@ def main():
         it.beams = False
         glasshouse.prepare(it); glasshouse.entries(it); glasshouse.build(it)
     elif host['kind'] == 'landmark':
-        # Fitted to a landmark's shell (hall.py): the shell's package is read, never written.
+        # A hall fitted to a landmark's shell (hall.py): the shell's package is read, never written.
         import hall
         from common import LANDMARKS
         it.shell = hall.read_host(LANDMARKS / host['id'], host)
