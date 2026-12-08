@@ -53,6 +53,7 @@ def entries_json(it):
 
 def sheet(it, area, pieces, folder):
     """A plan per level: spaces by kind, walls, connectors, entries, and the floor the cat can reach."""
+    (folder / 'preview').mkdir(parents=True, exist_ok=True)       # before any sheet: a building may have no level plan
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -222,3 +223,34 @@ def exposure(it, slab=.4, step=2.):
         if (over > 0).any():
             out.append({'space': sp['id'], 'level': sp['level'], 'share': round(float((over > 0).mean()), 3), 'most_m': round(float(over.max()), 2)})
     return out
+
+
+OUTPUTS = ('interior.json', 'lod0.glb.gz', 'lod1.glb.gz', 'collision.glb.gz', 'walkable.glb.gz', 'props.glb.gz', 'plan.geojson',
+           'cuts.geojson', 'instances.json.gz')
+
+
+def skip(it, pid, key, tags, osm_path, data):
+    """A building whose indoor mapping gives no space on any level (a few stairs, lifts and doors, no rooms, corridors or
+    platforms with a level) has no package: its folder holds only skipped.json, saying why and what the map has, so a
+    pipeline knows not to try it again; a rule-made interior would be needed. Outputs of an earlier try are removed."""
+    folder = OUT / pid
+    if folder.exists():
+        for name in OUTPUTS:
+            (folder / name).unlink(missing_ok=True)
+        for sub_ in ('preview', 'assets'):
+            if (folder / sub_).exists():
+                for f in (folder / sub_).iterdir():
+                    if f.is_file() and f.suffix in ('.png', '.gz'):
+                        f.unlink()
+                if not any((folder / sub_).iterdir()):
+                    (folder / sub_).rmdir()
+    folder.mkdir(parents=True, exist_ok=True)
+    doc = {'schema': 'citybuild-interior-skipped/1', 'id': pid, 'osm': key,
+           'reason': 'its indoor mapping gives no space on any level: a rule-made interior would be needed',
+           'mapped': {k: len(v) for k, v in data.items()},
+           'building': {k: v for k, v in tags.items() if k in ('building', 'building:levels', 'amenity', 'public_transport', 'railway', 'shop', 'tourism')},
+           'sources': [{'what': 'indoor mapping', 'url': 'https://www.openstreetmap.org/', 'licence': 'ODbL 1.0', 'file': rel(osm_path), 'sha256': sha(osm_path),
+                        **({'via': it.osm_via} if getattr(it, 'osm_via', None) else {})}]}
+    write_json(folder / 'skipped.json', doc, True)
+    print('INTERIOR SKIPPED', pid, json.dumps({'osm': key, 'mapped': doc['mapped']}), flush=True)
+    return doc
