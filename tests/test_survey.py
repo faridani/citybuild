@@ -85,6 +85,47 @@ class Collections(unittest.TestCase):
             self.assertTrue(current(holey, [A, B], considered=json.dumps([A, B])))
             self.assertTrue(current(holey, [A, B], land))  # the gap is not land
 
+    def test_an_empty_or_broken_node_is_fetched_again_and_never_cached(self):
+        """A zero-byte node in the cache is fetched again; an empty or broken response is a failed try, never cached."""
+        node = b'LASF' + bytes(300)
+        with tempfile.TemporaryDirectory() as d:
+            cloud = lidar_kit.Cloud([A], Path(d), 37.7596, -122.4269, 88020, 111000, 20, 'test')
+            path = Path(d) / '8-1-2-3.laz'
+            path.write_bytes(b'')                                   # a zero-byte node left by an earlier run
+            replies = [b'', b'LASF', node]                          # empty, cut short, whole
+
+            class Reply:
+                def __init__(self, data):
+                    self.data = data
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    return False
+
+                def read(self):
+                    return self.data
+            calls = []
+            real_open, real_sleep = lidar_kit.urllib.request.urlopen, lidar_kit.time.sleep
+            lidar_kit.urllib.request.urlopen = lambda req, timeout=None: calls.append(req.full_url) or Reply(replies.pop(0))
+            lidar_kit.time.sleep = lambda s: None
+            try:
+                self.assertEqual(cloud.get(A + 'ept-data/8-1-2-3.laz', path), node)
+                self.assertEqual(len(calls), 3)                      # the empty and the short replies were retried
+                self.assertEqual(path.read_bytes(), node)            # only the whole node was cached
+                self.assertEqual(cloud.get(A + 'ept-data/8-1-2-3.laz', path), node)
+                self.assertEqual(len(calls), 3)                      # a whole cached node is not fetched again
+                replies.extend([b'{"0-0-0-0": 1}'])
+                bad = Path(d) / 'h-0-0-0-0.json'
+                bad.write_bytes(b'{"0-0-0')                          # a hierarchy cut short
+                self.assertEqual(json.loads(cloud.get(A + 'ept-hierarchy/0-0-0-0.json', bad)), {'0-0-0-0': 1})
+            finally:
+                lidar_kit.urllib.request.urlopen, lidar_kit.time.sleep = real_open, real_sleep
+            self.assertFalse(lidar_kit.Cloud.usable(path, b''))
+            self.assertFalse(lidar_kit.Cloud.usable(path, b'PK' + bytes(400)))
+            self.assertTrue(lidar_kit.Cloud.usable(Path('ept.json'), b'{}'))
+
     def test_seen_grows_over_sparse_returns_and_is_empty_without_any(self):
         hard = np.full((20, 20), np.nan)
         veg = np.full((20, 20), np.nan)

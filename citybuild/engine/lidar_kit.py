@@ -97,14 +97,38 @@ class Cloud:
         lat = np.degrees(2 * np.arctan(np.exp(my / R_EARTH)) - math.pi / 2)
         return (lon - self.lon) * self.east, (lat - self.lat) * self.north
 
-    def get(self, url, path):
+    @staticmethod
+    def usable(path, data):
+        """Whether bytes are worth keeping: not empty; a LAZ node starts with the LAS signature and holds at least its
+        header (227 bytes); JSON parses."""
+        if not data:
+            return False
+        if path.name.endswith('.laz'):
+            return data[:4] == b'LASF' and len(data) >= 227
+        if path.name.endswith('.json'):
+            try:
+                json.loads(data)
+            except ValueError:
+                return False
+        return True
+
+    def get(self, url, path, fresh=False):
+        """The bytes at url, cached at path. A cached file that is empty or broken (a zero-byte response, a write cut
+        short) is fetched again; an empty or broken response counts as a failed try, and is never cached. fresh: fetch
+        even when the cached file looks whole (a node laspy could not read)."""
         if path.exists():
-            return path.read_bytes()
+            data = path.read_bytes()
+            if not fresh and self.usable(path, data):
+                return data
+            print('fetch again', path.name, f'(the cached copy, {len(data)} bytes, is empty or broken)', flush=True)
+            path.unlink()
         for k in range(5):
             try:
                 time.sleep(.2)
                 with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': self.agent}), timeout=300) as r:
                     data = r.read()
+                if not self.usable(path, data):
+                    raise ValueError(f'empty or broken response ({len(data)} bytes)')
                 tmp = path.with_suffix('.part')
                 tmp.write_bytes(data)
                 tmp.replace(path)
@@ -283,7 +307,12 @@ class Cloud:
         for key in nodes:
             p = folder / (key + '.laz')
             data = self.get(base + 'ept-data/' + key + '.laz', p)
-            las = laspy.read(p)
+            try:
+                las = laspy.read(p)
+            except Exception as e:  # a node cut short in the cache or on the way: fetch it once more
+                print('fetch again', p.name, f'(laspy: {e})', flush=True)
+                data = self.get(base + 'ept-data/' + key + '.laz', p, fresh=True)
+                las = laspy.read(p)
             mx = np.asarray(las.x); my = np.asarray(las.y)
             keep = (mx >= mx0) & (mx <= mx1) & (my >= my0) & (my <= my1)
             receipts.append({'node': key, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
