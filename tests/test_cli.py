@@ -154,7 +154,7 @@ class Engine(unittest.TestCase):
 
     def test_underground_buildings(self):
         sys.path.insert(0, str(ENGINE))
-        from osm_rules import underground, built
+        from osm_rules import underground, built, bridge_part
         station = {'building': 'train_station', 'location': 'underground', 'layer': '-1', 'building:levels:underground': '3'}
         self.assertEqual(underground(station), 'location=underground')
         self.assertEqual(underground(station, by_layer=False), 'location=underground')
@@ -173,6 +173,12 @@ class Engine(unittest.TestCase):
         self.assertTrue(built({'building': 'no', 'building:part': 'yes'}))        # a part, not an outline
         self.assertFalse(built({'building': 'no'}) or built({'building': 'demolished'}) or built({'building:part': 'no'}))
         self.assertFalse(built({'building': 'no', 'building:part': 'no'}) or built({'name': 'Plaza'}))
+        # The Golden Gate Bridge's towers as OSM maps them: legs, struts and portals, a shore pylon.
+        leg = {'bridge:support': 'pier', 'building:part': 'yes', 'man_made': 'tower', 'tower:type': 'bridge', 'height': '162', 'min_height': '123'}
+        self.assertTrue(bridge_part(leg) and bridge_part({'building:part': 'yes', 'height': '75', 'min_height': '73'}))
+        self.assertTrue(bridge_part({'bridge:support': 'pylon', 'building:part': 'yes', 'height': '13'}))
+        self.assertFalse(bridge_part({'building': 'yes', 'building:parts': 'yes', 'name': 'San Francisco Tower'}))   # by its parts
+        self.assertFalse(bridge_part({'building': 'fort', 'name': 'Fort Point'}) or bridge_part({'building:part': 'yes', 'min_height': '1'}))
 
 
 if __name__ == '__main__':

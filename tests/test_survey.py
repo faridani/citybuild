@@ -108,8 +108,9 @@ class Measured(unittest.TestCase):
         'under-oak': (square(150, 40, 6, 6), 6.2, 'inferred storeys/default'),    # a 9 m crown over it
         'east': (square(400, 40, 10, 10), 6.2, 'inferred storeys/default'),       # outside the survey
     }
+    HALF_OAK = (square(200, 40, 10, 10), 6.2, 'inferred storeys/default')
 
-    def workspace(self, d, covered_to=300):
+    def workspace(self, d, covered_to=300, half_oak=False):
         ws = Path(d)
         cfg = C.load_city('east-bay')
         cfg['world']['bounds_m'] = [0, 0, 500, 500]
@@ -121,7 +122,7 @@ class Measured(unittest.TestCase):
             'height_m': h, 'height_source': s, 'storeys': None, 'year_built': None, 'use': 'house', 'name': None,
             'tags': {'building': 'house'}, 'attribute_source': 'OSM',
             'footprint_area_m2': (g['coordinates'][0][2][0] - g['coordinates'][0][0][0]) * (g['coordinates'][0][2][1] - g['coordinates'][0][0][1])}}
-            for k, (g, h, s) in self.BUILDINGS.items()]
+            for k, (g, h, s) in dict(self.BUILDINGS, **({'half-oak': self.HALF_OAK} if half_oak else {})).items()]
         with gzip.open(data / 'Tiles' / 'ep000_np000.json.gz', 'wt') as f:
             json.dump({'tile': 'ep000_np000', 'layers': {'buildings': feats}}, f)
         (data / 'index.json').write_text(json.dumps({'tiles': [{'id': 'ep000_np000'}]}))
@@ -136,6 +137,13 @@ class Measured(unittest.TestCase):
         dsm[cell(60, 40, 12, 12)] = hard[cell(60, 40, 12, 12)] = 6.
         dsm[cell(100, 40, 5, 4)] = 3.6; hard[cell(100, 40, 5, 4)] = np.nan
         dsm[cell(146, 36, 14, 14)] = 9.; hard[cell(146, 36, 14, 14)] = np.nan; veg[cell(146, 36, 14, 14)] = .9
+        if half_oak:     # a flat roof at 6 m, its west 6 m under a 12 m crown
+            dsm[cell(200, 40, 10, 10)] = hard[cell(200, 40, 10, 10)] = 6.
+            dsm[cell(200, 40, 6, 10)] = 12.; hard[cell(200, 40, 6, 10)] = np.nan; veg[cell(200, 40, 6, 10)] = .9
+            arch = ws / 'city' / 'ep000_np000'
+            arch.mkdir(parents=True)
+            with gzip.open(arch / 'architecture.json.gz', 'wt') as f:
+                json.dump([{'id': 'half-oak', 'archetype': 'house', 'base_m': 0., 'height_m': 6.2}], f)
         east = (slice(None), slice(covered_to + 20, None))
         dsm[east] = 9.; hard[east] = np.nan; veg[east] = np.nan
         lidar = ws / 'downloads' / 'lidar'
@@ -177,6 +185,17 @@ class Measured(unittest.TestCase):
             self.assertEqual(doc['buildings']['shed']['shape'], 'unknown')
             self.assertEqual(doc['buildings']['under-oak']['foliage'], 1.)
             self.assertIn('trees', doc)
+
+    def test_a_roof_mostly_under_a_crown_is_not_compared(self):
+        """Its clear cells still give a roof top, which the heights may use, but the model is not judged against it."""
+        with tempfile.TemporaryDirectory() as d:
+            ws = self.workspace(d, half_oak=True)
+            report, doc = self.measure(ws)
+            row = {r['id']: r for r in report['buildings']}['half-oak']
+            self.assertGreaterEqual(row['foliage'], .5)
+            self.assertEqual((row['roof_top_m'], row['model_top_m'], row['top_error_m']), (6.0, 6.2, None))
+            self.assertEqual(report['summary']['under_trees'], 2)
+            self.assertEqual(doc['buildings']['half-oak']['roof_top_m'], 6.0)
 
     def test_a_tile_mostly_outside_the_survey_plants_its_own_trees(self):
         with tempfile.TemporaryDirectory() as d:

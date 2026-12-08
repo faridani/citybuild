@@ -176,7 +176,7 @@ def normalize():
     # that is gone stands nowhere: it is neither a building of its own nor the tags of a surveyed footprint (osm_rules.py).
     # A negative layer alone does not count here: OSM puts some standing hillside buildings at layer -1 too. Such footprints
     # stay in the search tree, so that ties between the others resolve as before, and are passed over.
-    from osm_rules import underground,built
+    from osm_rules import underground,built,bridge_part
     skipped=collections.Counter();nowhere=set()
     for e,g,t in osm:
         ident=f'osm/{e["type"]}/{e["id"]}'
@@ -194,6 +194,18 @@ def normalize():
             add('furniture',ident,g,{'tags':t})
         if t.get('name') and any(k in t for k in ['tourism','historic','amenity','leisure','natural','man_made']):add('pois',ident,g,{'name':t['name'],'tags':t})
         if e['type']=='relation' and 'route' in t:add('osm_transit',ident,g,{'tags':t,'member_ids':[m['ref'] for m in e.get('members',[]) if m['type']=='way']})
+    # A configured bridge is a model of its own (OpenBuild structures). Inside its corridor, OSM's 3D parts of it (piers,
+    # pylons, its towers' legs, struts and portals that start above the water, osm_rules.bridge_part) and the outlines
+    # those parts make up (the towers, building:parts=yes) stand nowhere either: as footprints they became solid prisms
+    # from the water to the tower top, measured against the deck above. Fort Point and the toll plaza carry no such tags.
+    span=[]
+    if not bridges.is_empty:
+        inside=lambda g:g.intersection(bridges).area>.5*g.area
+        part={ident for ident,g,t in ob if ident not in nowhere and bridge_part(t) and inside(g)}
+        cover=unary_union([g for ident,g,t in ob if ident in part]) if part else Polygon()
+        for ident,g,t in ob:
+            if ident in part or (ident not in nowhere and t.get('building:parts')=='yes' and inside(g) and g.intersection(cover).area>.5*g.area):
+                skipped['osm_left_out: part of a bridge']+=1;nowhere.add(ident);span.append(g)
     lu=[];lu_by_id={}
     for r in civic_rows('landuse'):
         if 'the_geom' not in r:continue
@@ -265,7 +277,8 @@ def normalize():
             if r.get('status') not in (None,'open') or float(r.get('confidence') or 0)<.5:continue
             add('pois','overture/place/'+r['id'],Point(*r['enu_m']),{'category':r['category'],'source':'Overture Maps places (category only)'})
     if (ov/'buildings.json.gz').exists():
-        mapped=[f['_g'] for f in features if f['layer']=='buildings'];mt=STRtree(mapped);added=0
+        # The bridges' own parts count as mapped: other datasets' copies of a tower top are no building either.
+        mapped=[f['_g'] for f in features if f['layer']=='buildings']+span;mt=STRtree(mapped);added=0
         for r in read_json(ov/'buildings.json.gz')['items']:
             g=shapely.make_valid(shape(r['geometry']))
             if g.is_empty or g.area<12 or any(mapped[int(k)].intersection(g).area>.2*g.area for k in mt.query(g)):continue
