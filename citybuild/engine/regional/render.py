@@ -9,12 +9,15 @@ in place of the camera's height) whose camera and target both lie on the chunks 
 lower than 1.5 m above the terrain under it. Without views on those chunks, two aerials.
 
 The ground texture is projected from above, so on a cliff one texel runs down the wall as a streak: where the surface
-is steeper than 40-60 degrees the colour is granite from noise in world space instead. Trees are drawn only when the
-street library holds their models; render.json in the output folder lists the views rendered, the views left out and
-why, the trees drawn and any trees not drawn. Device and threads from CITYBUILD_DEVICE / CITYBUILD_THREADS
-(engine/device.py)."""
+is steeper than 30-50 degrees the colour is granite from noise in world space instead, and all ground gets a fine grain
+and bump at metre scale (the texture's texels are 7.8 m). A viewpoint is a clearing: trees within 20 m of a camera on
+the ground, or within 60 m inside its lens's view, are left out of the render (the chunk data keeps them). Trees are
+drawn only when the street library holds their models; render.json in the output folder lists the views rendered, the
+views left out and why, the trees drawn, cleared and not drawn. Device and threads from CITYBUILD_DEVICE /
+CITYBUILD_THREADS (engine/device.py)."""
 import bpy, sys, os, json, gzip, math, tempfile
 from pathlib import Path
+import numpy as np
 from mathutils import Vector
 
 args = sys.argv[sys.argv.index('--') + 1:]
@@ -67,6 +70,7 @@ for name in chunks:
         trees['conifer' if cls == 'conifer' else 'broadleaf'].append((x, y, gz, h))
 if not loaded:
     raise SystemExit(f'None of the chunks given has a manifest in {region}')
+trees = {cls: np.asarray(v, float).reshape(-1, 4) for cls, v in trees.items()}
 bpy.context.view_layer.update()
 
 
@@ -86,7 +90,7 @@ GRANITE, GRANITE_DARK = (.25, .235, .215), (.12, .113, .10)     # chunk.py's GRO
 
 
 def rock_on_steep_ground(mat):
-    """Granite in place of the top-down ground texture where the shading normal is steeper than 40-60 degrees: large
+    """Granite in place of the top-down ground texture where the shading normal is steeper than 30-50 degrees: large
     and small patches from 3D noise in world space (so chunks meet), faint vertical water stains, and a little bump."""
     nt = mat.node_tree
     bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
@@ -132,15 +136,22 @@ def rock_on_steep_ground(mat):
         link(fac, q.inputs['Factor'])
         return next(s for s in q.outputs if s.type == 'RGBA')
 
-    steep = remap(nz.outputs['Z'], math.cos(math.radians(60)), math.cos(math.radians(40)), 1., 0.)
+    # A 7.8 m heightfield leans a real wall back: rock from 30 degrees, all rock from 50.
+    steep = remap(nz.outputs['Z'], math.cos(math.radians(50)), math.cos(math.radians(30)), 1., 0.)
     fine = noise(9., detail=4.)
     patches = remap(maths('MULTIPLY_ADD', noise(140., detail=2.), .55, maths('MULTIPLY', fine, .45)), .40, .62, 0., .75)
-    stains = remap(noise(1., (1 / 5., 1 / 5., 1 / 70.), 2.), .56, .72, 0., .10)
+    stains = remap(noise(1., (1 / 4., 1 / 4., 1 / 25.), 2.), .58, .72, 0., .05)
     rock = mix(stains, mix(patches, GRANITE, GRANITE_DARK), GRANITE_DARK)
-    link(mix(steep, texture, rock), bsdf.inputs['Base Color'])
+    grain = remap(noise(2.5, detail=5.), .30, .70, .86, 1.10)          # metre-scale variation the 7.8 m texels lack
+    q = new('ShaderNodeMix'); q.data_type = 'RGBA'; q.blend_type = 'MULTIPLY'; q.clamp_result = True
+    q.inputs['Factor'].default_value = 1.
+    link(mix(steep, texture, rock), next(s for s in q.inputs if s.name == 'A' and s.type == 'RGBA'))
+    link(grain, next(s for s in q.inputs if s.name == 'B' and s.type == 'RGBA'))
+    link(next(s for s in q.outputs if s.type == 'RGBA'), bsdf.inputs['Base Color'])
     if not bsdf.inputs['Normal'].links:
         bump = new('ShaderNodeBump'); bump.inputs['Distance'].default_value = 2.5
-        link(maths('MULTIPLY', steep, .5), bump.inputs['Strength']); link(noise(25., detail=6.), bump.inputs['Height'])
+        link(maths('MULTIPLY_ADD', steep, .4, .12), bump.inputs['Strength'])
+        link(maths('MULTIPLY_ADD', noise(1.8, detail=4.), .3, noise(25., detail=6.)), bump.inputs['Height'])
         link(bump.outputs['Normal'], bsdf.inputs['Normal'])
     return True
 
@@ -148,13 +159,60 @@ def rock_on_steep_ground(mat):
 steep_materials = sum(rock_on_steep_ground(m) for m in list(bpy.data.materials) if m.name.startswith('rg_ground') and m.use_nodes)
 print(f'GROUND: granite on steep ground in {steep_materials} terrain materials', flush=True)
 
+FRAME = (world.LAT, world.LON, world.EAST, world.NORTH)
+
+
+def enu(lat, lon):
+    return Vector((*views.enu(lat, lon, FRAME), 0))
+
+
+centre = (lo + hi) / 2
+size = max(hi.x - lo.x, hi.y - lo.y)
+shown, left_out = views.on_chunks(world.CONFIG.get('region', {}).get('views', []), boxes, FRAME)
+for name, why in left_out:
+    print(f'VIEW {name}: left out, {why}', flush=True)
+plans = [('aerial-sw', centre + Vector((-size * .55, -size * .9, size * .35 + 2500)), centre + Vector((0, 0, 1200)), 28)]
+for v in shown:
+    a = enu(*v['from'][:2]); b = enu(*v['to'][:2])
+    if 'above_ground_m' in v:
+        a.z = (ground(a.x, a.y) or 0) + float(v['above_ground_m'])
+    else:
+        a.z = v['from'][2] - world.DATUM
+    b.z = v['to'][2] - world.DATUM
+    g = ground(a.x, a.y)
+    if g is not None and a.z < g + 1.5:
+        print(f"VIEW {v['name']}: camera {a.z:.1f} m is below the terrain ({g:.1f} m); lifted to 1.7 m above it", flush=True)
+        a = Vector((a.x, a.y, g + 1.7))
+    plans.append((v['name'], a, b, v.get('lens', 28)))
+if not shown:
+    plans.append(('aerial-ne', centre + Vector((size * .55, size * .9, size * .35 + 2500)), centre + Vector((0, 0, 1200)), 28))
+
+# A viewpoint is a clearing: no tree within 20 m of a camera on the ground, nor within 60 m inside its lens's view.
+cleared = {}
+for cls, P in trees.items():
+    drop = np.zeros(len(P), bool)
+    for name, eye, target, lens in plans:
+        if name.startswith('aerial') or not len(P):
+            continue
+        d = np.array([target.x - eye.x, target.y - eye.y]); d /= max(float(np.hypot(*d)), 1e-9)
+        rel = P[:, :2] - (eye.x, eye.y)
+        dist = np.hypot(rel[:, 0], rel[:, 1])
+        half = math.atan(18. / lens) + math.radians(5)                  # half the horizontal view of a 36 mm frame, and 5 degrees
+        ahead = (rel @ d) > dist * math.cos(half)
+        hit = (dist < 20.) | (ahead & (dist < 60.))
+        cleared[name] = cleared.get(name, 0) + int((hit & ~drop).sum())
+        drop |= hit
+    trees[cls] = P[~drop]
+for name, k in cleared.items():
+    print(f'VIEW {name}: {k} trees cleared round the camera', flush=True)
+
 # Trees: street-library models instanced on point clouds (geometry nodes), scaled to each tree's height.
 catalogue = json.loads((library / 'catalogue.json').read_text()) if (library / 'catalogue.json').exists() else None
 assets = {a['id']: a for a in (catalogue or {'assets': []})['assets']}
 drawn, not_drawn = {}, []
 for cls, asset_id in (('conifer', 'tree_monterey_pine_large'), ('broadleaf', 'tree_coast_live_oak_large')):
     pts = trees[cls]
-    if not pts:
+    if not len(pts):
         continue
     a = assets.get(asset_id)
     lod = (a['files'].get('lod2') or a['files'].get('lod1') or a['files']['lod0']) if a else None
@@ -176,9 +234,9 @@ for cls, asset_id in (('conifer', 'tree_monterey_pine_large'), ('broadleaf', 'tr
     nominal = float(a.get('nominal_height_m', 20))
     mesh = bpy.data.meshes.new(cls + '-points')
     mesh.vertices.add(len(pts))
-    mesh.vertices.foreach_set('co', [c for x, y, gz, h in pts for c in (x, y, gz)])
+    mesh.vertices.foreach_set('co', pts[:, :3].ravel())
     attr = mesh.attributes.new('tree_scale', 'FLOAT', 'POINT')
-    attr.data.foreach_set('value', [h / nominal for x, y, gz, h in pts])
+    attr.data.foreach_set('value', pts[:, 3] / nominal)
     obj = bpy.data.objects.new(cls + '-trees', mesh)
     sc.collection.objects.link(obj)
     ng = bpy.data.node_groups.new(cls + '-instances', 'GeometryNodeTree')
@@ -235,42 +293,17 @@ cam.data.clip_start = 1; cam.data.clip_end = 60000
 
 
 def shot(name, eye, target, lens):
-    g = ground(eye.x, eye.y)
-    if g is not None and eye.z < g + 1.5:
-        print(f'VIEW {name}: camera {eye.z:.1f} m is below the terrain ({g:.1f} m); lifted to 1.7 m above it', flush=True)
-        eye = Vector((eye.x, eye.y, g + 1.7))
     cam.location = eye; cam.data.lens = lens
     cam.rotation_euler = (Vector(target) - Vector(eye)).to_track_quat('-Z', 'Y').to_euler()
     sc.render.filepath = str(out / (name + '.png')); bpy.ops.render.render(write_still=True)
 
 
-FRAME = (world.LAT, world.LON, world.EAST, world.NORTH)
-
-
-def enu(lat, lon):
-    return Vector((*views.enu(lat, lon, FRAME), 0))
-
-
-centre = (lo + hi) / 2
-size = max(hi.x - lo.x, hi.y - lo.y)
-shown, left_out = views.on_chunks(world.CONFIG.get('region', {}).get('views', []), boxes, FRAME)
-for name, why in left_out:
-    print(f'VIEW {name}: left out, {why}', flush=True)
-rendered = ['aerial-sw']
-shot('aerial-sw', centre + Vector((-size * .55, -size * .9, size * .35 + 2500)), centre + Vector((0, 0, 1200)), 28)
-for v in shown:
-    a = enu(*v['from'][:2]); b = enu(*v['to'][:2])
-    if 'above_ground_m' in v:
-        a.z = (ground(a.x, a.y) or 0) + float(v['above_ground_m'])
-    else:
-        a.z = v['from'][2] - world.DATUM
-    b.z = v['to'][2] - world.DATUM
-    shot(v['name'], a, b, v.get('lens', 28)); rendered.append(v['name'])
-if not shown:
-    shot('aerial-ne', centre + Vector((size * .55, size * .9, size * .35 + 2500)), centre + Vector((0, 0, 1200)), 28); rendered.append('aerial-ne')
-(out / 'render.json').write_text(json.dumps({'schema': 'citybuild-region-render/1', 'chunks': loaded, 'views': rendered,
+for name, eye, target, lens in plans:
+    shot(name, eye, target, lens)
+(out / 'render.json').write_text(json.dumps({'schema': 'citybuild-region-render/1', 'chunks': loaded, 'views': [p[0] for p in plans],
                                              'left_out': [{'view': n, 'why': w} for n, w in left_out], 'trees_drawn': drawn,
-                                             'trees_not_drawn': not_drawn, 'steep_ground_materials': steep_materials}, indent=1))
+                                             'trees_cleared_at_cameras': cleared, 'trees_not_drawn': not_drawn,
+                                             'steep_ground_materials': steep_materials}, indent=1))
 for w in not_drawn:
     print(f'TREES NOT DRAWN: {w}', flush=True)
 print('REGION RENDER DONE', out)
