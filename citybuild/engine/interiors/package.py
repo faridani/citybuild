@@ -130,6 +130,10 @@ def write(it, pid, key, tags, osm_path, t0):
     pal = {k: tuple(v[1:]) for k, v in it.palette.items()}
     files = {}
     for name, mesh in (('lod0.glb.gz', it.visual), ('lod1.glb.gz', it.lod1), ('collision.glb.gz', it.coll), ('walkable.glb.gz', it.walk), ('props.glb.gz', it.props)):
+        if not any(v for v, n, t in mesh.parts.values()):
+            (folder / name).unlink(missing_ok=True)                  # nothing of this kind (a glasshouse's props)
+            files[name] = {'triangles': 0, 'bytes': 0, 'sha256': None}
+            continue
         tris = mesh.write(folder / name, pal, origin)
         files[name] = {'triangles': int(tris), 'bytes': (folder / name).stat().st_size, 'sha256': sha(folder / name)}
     (folder / 'instances.json.gz').write_bytes(gzip.compress(json.dumps(it.instances, separators=(',', ':')).encode(), 6, mtime=0))
@@ -166,7 +170,7 @@ def write(it, pid, key, tags, osm_path, t0):
                      'url': 'https://www.openstreetmap.org/', 'licence': 'ODbL 1.0', 'file': rel(osm_path), 'sha256': sha(osm_path)},
                     {'what': 'the street and open plaza heights', 'url': CONFIG.get('sources', {}).get('elevation', {}).get('service'),
                      'licence': 'Public domain (USGS 3DEP)', 'file': rel(DATA / 'elevation-cm.npy')}] +
-                   ([{'what': f"the host's shell: footprint, base height, arcade depth and bays ({it.host['id']}, read only)",
+                   ([{'what': f"{it.shell.get('what', 'the host shell')} ({it.host['id']})" if getattr(it, 'shell', None) else it.host['id'],
                       'files_sha256': it.host.get('package_sha256')}] if it.host.get('kind') == 'landmark' else []),
         'notes': it.notes, 'files': files, 'preview': [rel(p) for p in sheets]}    # no build time: a second run is byte-identical
     write_json(folder / 'interior.json', doc, True)

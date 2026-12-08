@@ -61,6 +61,7 @@ def read_host(root, host):
     eave = float(dims.get('main_eave_m', 13.5))
     tops = [float(x['main_roof_top_m']) for x in ev.get('dimensions', []) if isinstance(x, dict) and 'main_roof_top_m' in x]
     return {'id': host['id'], 'schema': lm.get('schema'), 'footprint': fp, 'reservation': res, 'base_m': float(ev.get('base_m', lm.get('base_m'))),
+            'what': "the host's shell: footprint, base height, arcade depth and bays, eave and roof top (read only)",
             'arcade_m': float(dims.get('arcade_depth_m', .6)), 'bay_m': float(dims.get('typical_arcade_bay_spacing_m', HALL['bay_m'])),
             'eave_m': eave, 'roof_top_m': tops[0] if tops else eave + HALL['roof']['top_less_eave_m'], 'arch_m': float(dims.get('arch_height_m', 5.9)),
             'sha256': {f: hashlib.sha256((root / f).read_bytes()).hexdigest() for f in ('landmark.json', 'source-evidence.json') if (root / f).exists()}}
