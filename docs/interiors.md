@@ -206,13 +206,52 @@ Each package records its results, and a package that fails is not installed.
   `collision` 40,000.
 - **No lettering and no brands.**
 
-## Commands (planned)
+## Commands
 
 ```bash
-citybuild -w sf interior --survey                          # indoor mapping per building (Overpass, one request at a time)
-citybuild -w sf interior --osm way/160331904 --render      # one interior package, host from the data
-citybuild -w sf interior --osm way/558731934 --host landmark:ferry-building
+citybuild -w sf interior --osm way/160331904                                  # built: an interior with no shell (a station)
+citybuild -w sf interior --osm way/558731934 --host landmark:ferry-building   # planned: fitted to a landmark shell
+citybuild -w sf interior --survey                                             # planned: indoor mapping per building
 ```
+
+`engine/interiors/` reads the building's outline and the indoor mapping within 120 m of it from Overpass, two
+requests in all, and writes `<workspace>/interiors/<id>/`. A second run gives byte-identical files.
+
+## Powell Street Station: the first package
+
+The pilot builds Powell Street Station (`way/160331904`) with host `none`.
+
+**Heights.** These come from measurement and the mapped stairs, not from a single rule:
+- The street (about −8.4 m over the datum) and Hallidie Plaza, which is open to the sky (−14.1 m), are read from the
+  elevation grid.
+- The concourse is the plaza less the plaza stairs' 8 mapped steps (−15.5 m).
+- The Muni platforms are 31 steps lower, read from the stairs' 9.2 m length at 0.30 m treads (−20.7 m).
+- The BART platforms are 62 mapped steps below that (−31.3 m), about 23 m under the street.
+
+**From the data:**
+- 26 rooms, corridors and platforms
+- 9 fare-gate lines and the fences
+- 9 walls
+- 34 stairs and escalators (10 and 24), and 3 lifts
+- the doors and entrances onto Hallidie Plaza
+- 12 street escalators: with the 2 lifts from the street, 14 ground openings in all
+- tracks on both platform levels
+- ticket machines and kiosks
+
+**From rules:**
+- **Landings.** Many mapped escalators are shorter than their rise needs at 30°, and several chain through a landing
+  the map does not draw. A landing pad stands wherever a stair, escalator or lift ends off its floor. Within 12 m of
+  the floor, a corridor joins it: 21 such spaces in all.
+- **The rest:** walls, ceilings, rule doors, trackbeds 1.0 m below the platforms, tactile edges, lights, blank signs,
+  and benches and bins on the platforms (street-library assets).
+
+**Validation:** all 47 spaces and all 22 entries are reachable for the cat. Stairs have 0.17 m risers and 0.30 m
+treads. Triangles: `lod0` 41,701, `lod1` 28,537, `collision` 28,777.
+
+**Limits:**
+- Where a ceiling seems to stand above the ground over it, the elevation grid's 2 m cells are reading into a stair
+  well or the plaza's edge. These are reported, not fixed.
+- A cat that drops onto a trackbed cannot climb back. The tunnels beyond the platforms are closed walls.
 
 ## Pilot
 
