@@ -229,10 +229,26 @@ OUTPUTS = ('interior.json', 'lod0.glb.gz', 'lod1.glb.gz', 'collision.glb.gz', 'w
            'cuts.geojson', 'instances.json.gz')
 
 
-def skip(it, pid, key, tags, osm_path, data):
-    """A building whose indoor mapping gives no space on any level (a few stairs, lifts and doors, no rooms, corridors or
-    platforms with a level) has no package: its folder holds only skipped.json, saying why and what the map has, so a
-    pipeline knows not to try it again; a rule-made interior would be needed. Outputs of an earlier try are removed."""
+def shells_of(key):
+    """The workspace's landmark packages built from this OpenStreetMap building (their sources name its address)."""
+    from common import LANDMARKS
+    url = f'https://www.openstreetmap.org/{key}'
+    out = []
+    for f in sorted(LANDMARKS.glob('*/landmark.json')) if LANDMARKS.exists() else []:
+        try:
+            if any(s.get('url') == url for s in json.loads(f.read_text(encoding='utf-8')).get('sources', [])):
+                out.append(f.parent.name)
+        except (ValueError, OSError):
+            continue
+    return out
+
+
+def skip(it, pid, key, tags, osm_path, data, census=None):
+    """A building with no space to build on any level has no package: its folder holds only skipped.json, saying why,
+    what the map has (indoor.census) and which landmark shells the workspace has for it, so a pipeline knows not to try
+    it again. Outputs of an earlier try are removed. Why, in turn: its mapped spaces are all at level 0 or above while
+    an interior with host none builds only the levels below the street (a station; such a building needs its shell as
+    host, with a fit for mapped levels, not built yet); or its rooms are mapped as points; or it maps no space at all."""
     folder = OUT / pid
     if folder.exists():
         for name in OUTPUTS:
@@ -245,12 +261,21 @@ def skip(it, pid, key, tags, osm_path, data):
                 if not any((folder / sub_).iterdir()):
                     (folder / sub_).rmdir()
     folder.mkdir(parents=True, exist_ok=True)
-    doc = {'schema': 'citybuild-interior-skipped/1', 'id': pid, 'osm': key,
-           'reason': 'its indoor mapping gives no space on any level: a rule-made interior would be needed',
+    c = census or {}
+    up, down = c.get('areas_level_0_or_above', 0), c.get('areas_below_ground', 0)
+    if it.host.get('kind') == 'none' and up and not down:
+        reason = (f"its {up} mapped space{'s' if up != 1 else ''} in the building {'are' if up != 1 else 'is'} at level 0 or above, and an "
+                  'interior with host none builds only the levels below the street (a station): it needs its shell as host, with a fit '
+                  'for mapped levels (not built yet)')
+    elif c.get('points') and not (up or down or c.get('areas_without_level')):
+        reason = 'its rooms are mapped as points, not areas'
+    else:
+        reason = 'its indoor mapping gives no space on any level'
+    doc = {'schema': 'citybuild-interior-skipped/1', 'id': pid, 'osm': key, 'reason': reason, 'indoor_mapping': c, 'shells': shells_of(key),
            'mapped': {k: len(v) for k, v in data.items()},
            'building': {k: v for k, v in tags.items() if k in ('building', 'building:levels', 'amenity', 'public_transport', 'railway', 'shop', 'tourism')},
            'sources': [{'what': 'indoor mapping', 'url': 'https://www.openstreetmap.org/', 'licence': 'ODbL 1.0', 'file': rel(osm_path), 'sha256': sha(osm_path),
                         **({'via': it.osm_via} if getattr(it, 'osm_via', None) else {})}]}
     write_json(folder / 'skipped.json', doc, True)
-    print('INTERIOR SKIPPED', pid, json.dumps({'osm': key, 'mapped': doc['mapped']}), flush=True)
+    print('INTERIOR SKIPPED', pid, json.dumps({'osm': key, 'reason': reason, 'indoor_mapping': c, 'shells': doc['shells']}), flush=True)
     return doc
