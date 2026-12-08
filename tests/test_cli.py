@@ -50,6 +50,68 @@ class Config(unittest.TestCase):
         self.assertEqual(p.parse_args(['structure', 'bridge', 'Golden Gate Bridge']).kind, 'bridge')
         self.assertEqual(p.parse_args(['import-cityjson', 'a.city.json', '--id', 'a', '--licence', 'CC0']).id, 'a')
 
+    def test_region_areas_follow_their_roads_and_never_share_a_chunk(self):
+        """Two areas along roads that cross: an area's chunks are the 4 km cells meeting its road widened by its half
+        width, in row order; the cells both meet are the area listed first's; an unknown area names the real ones; and a
+        run leaves out the chunks another workspace has built."""
+        from shapely.geometry import LineString, box
+        w = C.load_city('tahoe-yosemite')['world']
+        ll = lambda x, y: [w['origin_lat'] + y / w['north_m_per_degree'], w['origin_lon'] + x / w['east_m_per_degree']]
+        cfg = {'world': {**w, 'bounds_m': [-40000, -40000, 80000, 40000]}, 'region': {'chunk_m': 4000, 'areas': [
+            {'name': 'east-west', 'half_width_m': 10000, 'route': [ll(0, 1000), ll(40000, 1000)]},
+            {'name': 'north-south', 'half_width_m': 6000, 'route': [ll(20000, -30000), ll(20000, 30000)]}]}}
+        ew, ns = C.area_chunks(cfg, 'east-west'), C.area_chunks(cfg, 'north-south')
+        self.assertFalse(set(ew) & set(ns))
+        zone = LineString([(0, 1000), (40000, 1000)]).buffer(10000)
+        for i in range(-5, 15):
+            for j in range(-5, 5):
+                self.assertEqual('r' + C.tile_id(i, j) in ew, box(i * 4000, j * 4000, (i + 1) * 4000, (j + 1) * 4000).intersects(zone), (i, j))
+        self.assertNotIn('r' + C.tile_id(5, 0), ns)                    # the crossing is the first area's
+        self.assertIn('r' + C.tile_id(5, 5), ns)
+        self.assertEqual(ew, sorted(ew, key=lambda n: tuple(reversed(C.tile_ij(n[1:])))))
+        with self.assertRaises(SystemExit) as e:
+            C.area_chunks(cfg, 'nowhere')
+        self.assertIn('east-west, north-south', str(e.exception))
+        with tempfile.TemporaryDirectory() as d:
+            ws, other = Path(d) / 'ws', Path(d) / 'other'
+            ws.mkdir()
+            C.write_config(ws, cfg)
+            (other / ew[0]).mkdir(parents=True)
+            (other / ew[0] / 'manifest.json').write_text('{}')
+            out = subprocess.run([sys.executable, '-B', '-m', 'citybuild.cli', '-w', str(ws), 'region', '--area', 'east-west', '--skip-built', str(other), '--list'],
+                                 capture_output=True, text=True, check=True, cwd=str(Path(cli.__file__).resolve().parents[1])).stdout
+            n, names = out.strip().split('\n')[-1].split(' chunks: ')
+            self.assertEqual(int(n), len(ew) - 1)
+            self.assertEqual(names.split(','), ew[1:])
+
+    def test_the_corridors_from_the_bay_to_the_sierra(self):
+        """Four areas along I-80, US-50, CA-120 and CA-160, 10 km either side: each route starts and ends where it says,
+        no chunk is in two areas, and every chunk lies inside the config's bounds."""
+        import math
+        cfg = C.load_city('bay-to-sierra')
+        areas = cfg['region']['areas']
+        ends = {'i80-carquinez-truckee': ((38.0613, -122.2266), (39.3277, -120.178)),
+                'us50-sacramento-south-lake-tahoe': ((38.5712, -121.539), (38.9175, -120.0026)),
+                'ca120-manteca-big-oak-flat': ((37.7905, -121.2905), (37.8006, -119.8746)),
+                'delta-antioch-sacramento': ((38.005, -121.79), (38.4625, -121.504))}
+        self.assertEqual([a['name'] for a in areas], list(ends))
+        x0, y0, x1, y1 = cfg['world']['bounds_m']
+        seen, counts = set(), []
+        for a in areas:
+            self.assertEqual(a['half_width_m'], 10000)
+            self.assertIn('ODbL', a['route_source']['licence'])
+            for p, q in zip((a['route'][0], a['route'][-1]), ends[a['name']]):
+                (px, py), (qx, qy) = C.to_metres(cfg, *p), C.to_metres(cfg, *q)
+                self.assertLess(math.hypot(px - qx, py - qy), 3500.)     # the mapped road's ends (CA-160's 3.1 km from the junction)
+            names = C.area_chunks(cfg, a['name'])
+            self.assertFalse(seen & set(names))
+            seen |= set(names)
+            counts.append(len(names))
+            for n in names:
+                i, j = C.tile_ij(n[1:])
+                self.assertTrue(x0 <= i * 4000 and (i + 1) * 4000 <= x1 and y0 <= j * 4000 and (j + 1) * 4000 <= y1)
+        self.assertEqual(counts, [426, 209, 238, 112])
+
     def test_sources_catalogue(self):
         cat = json.loads((Path(cli.__file__).parent / 'sources.json').read_text(encoding='utf-8'))
         self.assertTrue(all({'name', 'url', 'licence', 'used_for'} <= set(s) for s in cat['sources']))

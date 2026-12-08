@@ -1,5 +1,6 @@
 """Regional engine pieces on synthetic data: no network, no Blender."""
 import gzip
+import importlib.util
 import json
 import os
 import struct
@@ -75,6 +76,43 @@ class Regional(unittest.TestCase):
             env = {**os.environ, 'CITYBUILD_WORKSPACE': str(ws), 'CITYBUILD_OVERPASS_SLOTS': '1'}
             out = subprocess.run([sys.executable, '-c', code], cwd=str(ENGINE / 'regional'), env=env, capture_output=True, text=True, check=True).stdout
             self.assertEqual(out.split(), ['False', 'True', 'True', 'False'])   # the second request waited for the first
+
+    @unittest.skipUnless(importlib.util.find_spec('osmium'), 'pyosmium (pip install osmium) reads extracts')
+    def test_a_route_follows_its_road_across_carriageways_and_gaps(self):
+        """A divided road that bends (two carriageways 30 m apart that share no node, one broken by a 1.5 km gap where
+        the road runs on another's ways) and another road beside it: the route from the west end of one carriageway to
+        the east end of the other keeps to the road, about 12.7 km, simplifies to its bend, and leaves the other road
+        out."""
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            (ws / 'citybuild.json').write_text(json.dumps(json.loads((ENGINE.parent / 'cities' / 'tahoe-yosemite.json').read_text())))
+            pbf = ws / 'road.osm.pbf'
+            code = f'''import json, osmium, route
+from common import LAT, LON, EAST, NORTH
+lonlat = lambda x, y: (LON + x / EAST, LAT + y / NORTH)
+latlon = lambda x, y: (LAT + y / NORTH, LON + x / EAST)
+road = lambda off, x0, x1: [(x, off + (max(0, x - 6000) / 2)) for x in range(x0, x1 + 1, 500)]
+chains = {{"a": road(0, 0, 12000), "b1": road(30, 0, 5000), "b2": road(30, 6500, 12000), "c": [(x, -500) for x in range(0, 12001, 1000)]}}
+w = osmium.SimpleWriter(r"{pbf}")
+ids, n = {{}}, 1
+for k, pts in chains.items():
+    ids[k] = []
+    for x, y in pts:
+        w.add_node(osmium.osm.mutable.Node(id=n, location=osmium.osm.Location(*lonlat(x, y)))); ids[k].append(n); n += 1
+for i, (k, t) in enumerate((("a", "I 80"), ("b1", "I 80"), ("b2", "I 80;US 40"), ("c", "CA 99"))):
+    w.add_way(osmium.osm.mutable.Way(id=100 + i, nodes=ids[k], tags={{"highway": "motorway", "ref": t}}))
+w.close()
+s, wl = latlon(-1000, -2000); n_, e = latlon(13000, 5000)
+ws_ = route.ways(r"{pbf}", "I 80", "motorway", (s, wl, n_, e))
+out = route.trace(ws_, latlon(0, 30), latlon(12000, 3000))
+print(json.dumps(out))'''
+            out = json.loads(self.run_code(code, ws).strip().split('\n')[-1])
+            self.assertEqual(out['ways'], 3)                                    # the other road's ref is left out
+            self.assertEqual(out['pieces'], 3)
+            self.assertTrue(12.5 < out['length_km'] < 13.0, out['length_km'])   # 6 km, then 6.7 km up the bend
+            self.assertEqual(len(out['route']), 3)                              # simplified to its two legs
+            self.assertEqual(out['snap_m'], [0, 0])
+            self.assertLess(out['max_deviation_m'], 50)
 
     def test_glb_writer(self):
         with tempfile.TemporaryDirectory() as d:

@@ -100,6 +100,47 @@ minutes when a server is busy: the public servers allow about two requests at a 
 Not built yet: towns at full detail (city configs for each), the landform packages, NLCD (LANDFIRE covers ground cover
 for now), and park and forest boundaries.
 
+## Areas along roads: the Bay to the Sierra
+
+A trip from the Bay to the Sierra follows roads, so a region can be a set of areas, each the land within a half width
+of a road, rather than one rectangle. `cities/bay-to-sierra.json` has four, 10 km either side, in the same frame and on
+the same 4 km grid as Tahoe and Yosemite:
+
+| Area | Road | From, through, to | Route | Chunks |
+|---|---|---|---|---|
+| `i80-carquinez-truckee` | I-80 | the Carquinez Bridge; Vallejo, Fairfield, Vacaville, Davis, Sacramento, Roseville, Auburn, Colfax, Donner Summit; Truckee | 257 km | 426 |
+| `us50-sacramento-south-lake-tahoe` | US-50 | West Sacramento; Rancho Cordova, Folsom, Placerville, Pollock Pines, Echo Summit; South Lake Tahoe | 166 km | 209 |
+| `ca120-manteca-big-oak-flat` | CA-120 | I-5 at Lathrop; Manteca, Oakdale, Knights Ferry, Chinese Camp, Groveland; Yosemite's Big Oak Flat entrance | 152 km | 238 |
+| `delta-antioch-sacramento` | CA-160 | Antioch; the Antioch Bridge, Rio Vista, Isleton, Walnut Grove, Courtland, Hood; Freeport, at Sacramento | 76 km | 112 |
+
+![The four areas and their chunks](images/region-bay-to-sierra.png)
+
+- **An area's chunks** are the 4 km cells whose square meets its road widened by its half width (`region.areas`:
+  `name`, `route` as latitude and longitude, `half_width_m`).
+- **No two areas share a chunk:** a cell that two areas meet belongs to the one listed first. Near Sacramento the
+  US-50 and Delta areas leave I-80's cells to it.
+- **One area per run:**
+  ```bash
+  citybuild init corridors-i80 --city bay-to-sierra
+  citybuild -w corridors-i80 region --area i80-carquinez-truckee --list        # the chunks, without building them
+  citybuild -w corridors-i80 region --area i80-carquinez-truckee --workers 10 --skip-built ../tahoe/region
+  ```
+- **Chunks built elsewhere:** `--skip-built DIR...` leaves out the chunks another workspace has built (its region
+  folders, which hold a `manifest.json` per chunk). The I-80, US-50 and CA-120 areas reach into Tahoe's and
+  Yosemite's.
+- **The routes** come from OpenStreetMap: `citybuild region-route` reads the ways with the road's `ref` and class from
+  an extract. It takes the shortest path between the two ends and simplifies it to 400 m (each route stays within
+  400 m of the mapped road).
+  - A divided road's carriageways share no node, and a road sometimes runs on another road's ways. So any node may
+    cross to another piece of the road within 150 m, and a piece's dead end may jump 3 km, each at twice the
+    distance.
+  - Each area records its route's source: the extract's name and SHA-256, the date, and the licence. The routes are
+    a derived database of OpenStreetMap, ODbL 1.0.
+
+  ```bash
+  citybuild -w corridors-i80 region-route --extract norcal-latest.osm.pbf --ref "I 80" --classes motorway --from 38.0613,-122.2266 --to 39.3277,-120.178
+  ```
+
 ## Frame
 
 Regional work keeps a city's frame: the same origin and metres per degree, so a region and its cities line up. For
