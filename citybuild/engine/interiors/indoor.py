@@ -131,7 +131,8 @@ def parse(elements, outline, near=25.):
         area = g.geom_type in ('Polygon', 'MultiPolygon')
         rec = {'osm': key, 'levels': lv, 'geometry': g, 'tags': {k: v for k, v in t.items() if k in (
             'indoor', 'access', 'incline', 'conveying', 'step_count', 'width', 'handrail', 'door', 'entrance', 'railway', 'barrier',
-            'network', 'amenity', 'vending', 'information', 'repeat_on', 'location', 'layer', 'wheelchair', 'highway', 'building', 'tunnel')}}
+            'network', 'amenity', 'vending', 'information', 'repeat_on', 'location', 'layer', 'wheelchair', 'highway', 'building', 'tunnel',
+            'automatic_door', 'shop', 'leisure', 'tourism', 'disused:shop', 'disused:amenity', 'room')}}
         if t.get('highway') in ('steps', 'elevator') or 'conveying' in t or t.get('building') == 'elevator':
             out['connectors'].append(rec)
         elif t.get('railway') in TRACKS and not area:

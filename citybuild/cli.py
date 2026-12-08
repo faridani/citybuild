@@ -291,7 +291,7 @@ def cmd_interior(a):
     for key in a.osm:
         ctx.step('interior-' + key.replace('/', '-'), python(INTERIORS / 'build.py', '--osm', key, '--host', a.host, *(['--id', a.id] if a.id else []),
                                                              *(['--osm-extract', *[str(Path(f).resolve()) for f in a.osm_extract]] if a.osm_extract else []),
-                                                             *(['--overpass'] if a.overpass else [])))
+                                                             *(['--overpass'] if a.overpass else []), *(['--fit', a.fit] if a.fit != 'auto' else [])))
     print(f"Interiors: {ctx.path('interiors')}/<id>/ (interior.json, lod0, lod1, collision, walkable, props, plan and cuts; plans in preview/)")
 
 
@@ -674,6 +674,9 @@ def parser():
     s.add_argument('--osm-extract', nargs='+', metavar='FILE', help='read OpenStreetMap from these extracts (.osm.pbf) instead of Overpass; '
                    'sources.osm.extracts in the workspace config does the same for every run')
     s.add_argument('--overpass', action='store_true', help='ask Overpass even where the workspace has extracts (three tries, short waits)')
+    s.add_argument('--fit', choices=('auto', 'hall', 'glasshouse', 'mapped'), default='auto',
+                   help="with a landmark host: how the interior fits its shell (auto: a glasshouse for a conservatory, the hall for a package with "
+                        "an authored arcade, otherwise the mapped levels)")
     s.set_defaults(func=cmd_interior)
 
     s = sub.add_parser('region-render', help='review renders of regional chunks (Blender Cycles)')

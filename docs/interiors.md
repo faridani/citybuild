@@ -35,7 +35,8 @@ So OpenStreetMap carries about fifteen interiors. Most interiors must come from 
 1. **Interior packages**, one per building: `<workspace>/interiors/<id>/`. They are for stations, landmarks and
    anything mapped indoors. A package names its host:
    - `none`: an interior with no shell above ground, such as a station under a plaza
-   - `landmark`: a landmark package the game already has, such as the Ferry Building
+   - `landmark`: a landmark package the game already has, such as the Ferry Building, or a shell from OpenBuild,
+     such as a shopping mall's
    - `tile-building`: a generated building
 2. **Ground-floor interiors in generated tiles** (tier b): shops, cafes, lobbies and Victorian ground floors made by
    the tile generator with the facade they sit behind. They line up with the doors in `entries.json` and the facade
@@ -272,6 +273,7 @@ Each package records its results, and a package that fails is not installed.
 ```bash
 citybuild -w sf interior --osm way/160331904                                  # built: an interior with no shell (a station)
 citybuild -w sf interior --osm way/558731934 --host landmark:ferry-building --id ferry-building-interior   # built: fitted to a landmark's shell
+citybuild -w sf interior --osm way/28825642 --host landmark:japan-center-west-osm --id japan-center-west-interior   # built: mapped levels in an OpenBuild shell
 citybuild -w sf interior --osm way/775660875 --osm-extract norcal-latest.osm.pbf  # OpenStreetMap from a local extract
 citybuild -w sf interior --survey                                             # planned: indoor mapping per building
 ```
@@ -288,8 +290,8 @@ level has no package:
   - the landmark shells the workspace has for the same OSM building (`shells`).
 - **The command** prints `INTERIOR SKIPPED` and ends without an error, so a pipeline doesn't try it again.
 - **The reasons:**
-  - its mapped spaces are all at level 0 or above (such a building needs its shell as host, with a fit for mapped
-    levels: not built yet);
+  - its mapped spaces are all at level 0 or above: such a building needs its shell as host (`--host landmark:<id>`,
+    one of `shells`), which fits its mapped levels (below);
   - its rooms are mapped as points;
   - it maps no space at all (a rule-made interior would be needed: planned).
 
@@ -620,6 +622,100 @@ lod1 keeps the walks, beds, ponds, staging, urns and climbers.
 | Interior view - Conservatory of Flowers - San Francisco, CA - DSC03070, DSC03079, DSC03089 | Daderot | CC0 |
 | San Francisco Conservatory of Flowers Walking Path | Chuck Reynolds | CC BY-SA 2.0 |
 
+## Japan Center West: mapped levels in a landmark's shell
+
+The fourth pilot fits the levels OpenStreetMap maps above the street into a shell the game has from OpenBuild:
+`--host landmark:japan-center-west-osm`. The shell has walls with punched windows, a plinth run down the slope and a
+flat roof, and nothing inside. `engine/interiors/mapped.py` builds the interior, and the same code builds Japan Center
+East and 4th & King. A landmark host gets this fit unless it is a conservatory (the glasshouse) or its package has an
+authored arcade (the Ferry Building's hall); `--fit` chooses otherwise.
+
+**From the shell's package** (read only; `landmark.json` and `lod0.glb.gz`, with their SHA-256 in `host`):
+- the facade's base, where its walls rise above the plinth: per 2 m round the outline, the lowest wall; their median;
+- the roof's lowest point over the floor;
+- how deep its glass stands behind the walls (0.2 m), and its window rows.
+
+**From OpenStreetMap** (tags only, never names):
+- the levels with rooms in the shell, and the rooms;
+- closed areas (`indoor=yes` with a restricted `access`);
+- the indoor ways (`highway=footway` or `corridor` with a level);
+- the doors, lifts and stairs, and the mapped fountain.
+
+**From rules** (`rules.mall` in `interior.json`):
+- **Heights.** A level's floor is the street outside one of its doors (USGS 3DEP, 1.2 m outside), in this order:
+  - its step-free door (`wheelchair=yes`, an automatic door);
+  - else its main entrance;
+  - else most of its doors, where they agree within 0.35 m.
+
+  A level without doors follows the mapped stairs; else it stands a storey from its neighbour (the shell's window
+  rows apart, else 4.0 m). Each level is one flat floor: a stair within a level is left out, and said so.
+- **The zone.** The floor stands 0.35 m inside the shell's walls (its reveals are 0.3 m deep), then comes the
+  interior's own 0.3 m wall.
+- **Spaces.** Rooms are as mapped (an overlap goes to the first by OSM key). What a room is comes from its tags and the
+  building's:
+  - toilets; closed (a restricted `access`); vacant (`shop=vacant`, `disused:*`); food (cafes, restaurants); an
+    arcade; a shop;
+  - a hall, open to the concourse: `room=corridor`, `lobby`, `waiting` and the like, or, in a station, an unmarked
+    room of 100 m² or more;
+  - an unmarked unit: a shop in a mall, a plain room elsewhere.
+
+  The floor between the rooms, where the indoor ways run and the open doors are, is the concourse. Slivers thinner
+  than 1.2 m or under 6 m² join the room beside them. A piece nothing reaches (a vestibule behind closed doors) stays
+  closed behind the walls.
+- **Doors.** The shell's doors are entrances within 2.5 m of the outline.
+  - A door opens where the street outside is within 0.35 m of the floor. A `host_opening` (`host_part: door`, 1.8 m
+    wide and 2.7 m high) cuts the shell's wall and plinth there, and the interior's wall has a bronze door frame.
+  - The others stay closed, listed with why in `host.fit.doors_closed`: the street too far off the floor, a
+    restricted access, an overhead (roll-up) door. Where the street is within 1 m of the floor, the door stands shut
+    in the interior's wall (glass leaves; steel for a roll-up door). Where it is further off, the door belongs to a
+    level not built, and the wall runs on.
+  - Where an indoor way runs on through the outline into a neighbouring building: a shut pair of dark steel doors.
+- **Fronts.**
+  - A shop on the concourse: glass between bronze mullions on a 0.45 m dark base, up to 3.0 m. One 1.8 m glazed
+    door, at the entrance the map puts on its front, else in the middle of its longest front piece. A fascia up to
+    the concourse's ceiling, with a framed blank board (no names).
+  - Toilets and plain rooms: a plaster front with a 1.0 m doorway. A closed room's door is shut.
+  - Plaster partitions between rooms.
+- **Inside.**
+  - A shop: shelving along its longest wall (and its second, above 40 m²), and a counter by its door.
+  - Cafes and restaurants: a counter at the back and tables on a 2.2 m grid.
+  - Arcades: machines along two walls.
+  - Toilets, closed, vacant and plain rooms: nothing.
+- **Ceilings and light.** The concourse's ceiling is 4.5 m up and the rooms' 3.6 m: under the next level's slab, and
+  never within 0.9 m of the shell's roof. Linear luminaires run along the mapped indoor ways (3.6 m runs, 1.2 m
+  apart). The rooms have pendants.
+- **Fittings:**
+  - the mapped fountain: a stone basin, water 0.35 m up;
+  - lifts: a car between built levels; a lift that serves one built level is its shaft with shut doors;
+  - benches (street library): on the mapped ways every 14 m where the concourse is 5.2 m wide, and in rows in a
+    station's hall.
+
+**Japan Center West** (way/28825642, shell `japan-center-west-osm`):
+- **Level 1** stands at 27.13 m: the street outside the step-free sliding door on Webster Street. The shell's facade
+  rises from 27.16 m.
+- **36 spaces:** 22 shops, 7 cafes and restaurants, 2 arcades, 2 vacant units, toilets, an area closed to the public,
+  and the concourse.
+- **Doors:**
+  - the Webster Street door opens;
+  - the two Post Street doors stay closed: the street there is 1.90 and 2.14 m below the floor, and the map gives no
+    stair. The 44 m² vestibule behind them stays closed;
+  - the way into the next building ends at a closed door.
+- **Left out:** levels −1 and 0, mapped as points only (7 places); a 3-step stair within level 1.
+
+**Validation:**
+- 35 of 35 public spaces reachable for the cat; the closed area is listed apart;
+- no vertex outside the shell's reservation;
+- triangles: `lod0` 30,421, `lod1` 4,493, `collision` 8,489, props 43,582; 143 light anchors;
+- a second build is byte-identical.
+
+**The same code:**
+- **Japan Center East** (way/399196198): level 2 stands at 31.73 m, the street at its step-free door on the higher
+  ground to the east. Its Webster Street door is 4.62 m lower and stays closed. That door opens onto level 1, where
+  the map has only a corridor, so level 1 is not built. 10 spaces, 10 of 10 reachable.
+- **4th & King** (way/28295229): level 0 stands at −16.35 m, at its main entrance. 14 doors open; an overhead door
+  stays closed. The 1,040 m² waiting hall (an unmarked room in a station) and the mapped corridor are halls, with
+  benches. 4 of 4 reachable.
+
 ## Pilot
 
 The pilot is five interiors, judged by the owner before anything scales.
@@ -629,6 +725,7 @@ The pilot is five interiors, judged by the owner before anything scales.
 | Powell Street Station (host none) | rooms, corridors and platforms on levels -3 to -1, 37 steps, escalators and lifts, entrances | depths, ceilings, columns, fare-gate lines, platform edges, tracks from the railway ways |
 | Ferry Building (host landmark) | 57 rooms (stalls) and 28 walls and doors on levels 0 and 1 | the nave, its arcade, gallery and lantern, stalls and shops, fitted to the landmark shell (built, above) |
 | Conservatory of Flowers (host landmark) | one entrance | the dome gallery and wings, beds, paths and the ponds, fitted to the shell; seen through glass, so `lod1` matters from outside (built, above) |
+| Japan Center West (host landmark, an OpenBuild shell) | 37 rooms on level 1, indoor ways, doors, lifts, a fountain | floor heights from the step-free door, the concourse between the rooms, shop fronts with blank boards, shop fittings (built, above) |
 | A church (host landmark) | none | nave, aisles, crossing, apse, pews, altar and choir loft on the shell's bays |
 | Ghirardelli Square (hosts tile buildings or landmarks) | 1 to 4 level-tagged shops per building | plaza-level shop and restaurant rooms behind the plaza doors |
 

@@ -307,11 +307,14 @@ Capitan as landforms from 1 m lidar, OpenStreetMap extracts), and its sources ar
 OpenStreetMap's indoor mapping where there is some and from rules where there is none. Each package has entries a game
 can turn into doorways and a reachability check at a small animal's scale. OpenStreetMap comes from a local extract
 (`sources.osm.extracts`, or `--osm-extract FILE`), read once per workspace; Overpass only with `--overpass` or
-where there is no extract. Three pilots are built:
+where there is no extract. Four pilots are built:
 - **Powell Street Station:** the concourse and its Muni and BART platforms, from the indoor mapping.
 - **The Ferry Building:** a market hall fitted to a landmark's shell. Its crates of produce are package instances.
 - **The Conservatory of Flowers:** a glasshouse fitted to a landmark's shell. Its 1,382 plants are instances of 35
   plant assets, each kept under the glass, inside the walls and off the walks.
+- **Japan Center West:** a shopping mall's mapped shops fitted to a shell from OpenBuild. The floor stands at the
+  street outside its step-free door, the concourse fills the floor between the rooms, and the shops have glazed fronts
+  with blank boards. The same code builds Japan Center East and 4th & King.
 
 | | |
 |---|---|
@@ -319,6 +322,8 @@ where there is no extract. Three pilots are built:
 | Powell Street Station: the BART platform. | The Ferry Building's nave: arcade, gallery, trusses and the lantern. |
 | ![Produce in the Ferry Building](docs/images/interior-ferry-produce.jpg) | ![The Conservatory of Flowers](docs/images/interior-conservatory.jpg) |
 | Crates of produce: every piece an instance of one of 18 assets (64 to 80 triangles), with its own size, turn and shade. | The Conservatory's highland gallery: tree ferns, elephant ears, ferns and groundcover along a walk kept clear to 2.2 m. |
+| ![Japan Center West's plan](docs/images/interior-japan-center-west-plan.png) | |
+| Japan Center West's level 1 from its mapping: 36 spaces, the floor the cat can reach in green, the Webster Street door in red. | |
 
 ## Limits
 
