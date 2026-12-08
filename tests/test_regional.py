@@ -123,6 +123,41 @@ class Regional(unittest.TestCase):
             out = subprocess.run([sys.executable, '-c', code], cwd=str(ENGINE / 'regional'), env=env, capture_output=True, text=True, check=True).stdout
             self.assertEqual(out.split(), ['False', 'True', 'True', 'False'])   # the second request waited for the first
 
+    def test_a_busy_server_gets_long_jittered_retries_and_a_host_cap(self):
+        """A server answering 504 twice (busy, as the 3DEP elevation service under ten requests at once) is tried again
+        past the caller's two retries, with backoff, and its payload kept; a 404 fails after the caller's retries; a
+        capped host takes one request at a time from this machine (a second waits); the USGS services are capped at 4
+        by default and other hosts not at all."""
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            (ws / 'citybuild.json').write_text(json.dumps(json.loads((ENGINE.parent / 'cities' / 'tahoe-yosemite.json').read_text())))
+            code = ('import os,sys,threading,time,json,http.server;sys.path.insert(0,"..");import world;from pathlib import Path\n'
+                    'hits={"busy":0,"gone":0}\n'
+                    'class H(http.server.BaseHTTPRequestHandler):\n'
+                    '  def log_message(self,*a):pass\n'
+                    '  def do_GET(self):\n'
+                    '    k=self.path.strip("/");hits[k]+=1\n'
+                    '    code=404 if k=="gone" else 504 if hits[k]<=2 else 200\n'
+                    '    self.send_response(code);self.end_headers();self.wfile.write(b"ok" if code==200 else b"no")\n'
+                    's=http.server.ThreadingHTTPServer(("127.0.0.1",0),H);threading.Thread(target=s.serve_forever,daemon=True).start()\n'
+                    'host=f"127.0.0.1:{s.server_port}";os.environ["CITYBUILD_FETCH_SLOTS"]=host+"=1";base="http://"+host;world.BACKOFF_S=(.01,.05)\n'
+                    'p=world.fetch(base+"/busy",Path(os.environ["CITYBUILD_WORKSPACE"])/"busy.bin",retries=2)\n'
+                    'try:\n  world.fetch(base+"/gone",Path(os.environ["CITYBUILD_WORKSPACE"])/"gone.bin",retries=2,wait_cap=.01);gone="kept"\n'
+                    'except Exception as e:gone=type(e).__name__+str(getattr(e,"code",""))\n'
+                    'got=[]\n'
+                    'def other():\n  with world.host_slot(host,1):got.append(1)\n'
+                    't=threading.Thread(target=other)\n'
+                    'with world.host_slot(host,world.host_slots(host)):\n  t.start();time.sleep(1.);held=bool(got)\n'
+                    't.join(10)\n'
+                    'print(json.dumps({"busy":[p.read_bytes().decode(),hits["busy"]],"gone":[gone,hits["gone"]],"held":held,"after":bool(got),'
+                    '"caps":[world.host_slots(host),world.host_slots("elevation.nationalmap.gov"),world.host_slots("example.org")]}))')
+            out = json.loads(self.run_code(code, ws).strip().split('\n')[-1])
+            self.assertEqual(out['busy'], ['ok', 3])                  # two 504s, then the payload: past the caller's 2 retries
+            self.assertEqual(out['gone'], ['HTTPError404', 2])        # not busy, gone: the caller's 2 tries
+            self.assertFalse(out['held'])                             # the second request waited for the first's slot
+            self.assertTrue(out['after'])
+            self.assertEqual(out['caps'], [1, 4, None])
+
     @unittest.skipUnless(importlib.util.find_spec('osmium'), 'pyosmium (pip install osmium) reads extracts')
     def test_a_route_follows_its_road_across_carriageways_and_gaps(self):
         """A divided road that bends (two carriageways 30 m apart that share no node, one broken by a 1.5 km gap where
