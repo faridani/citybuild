@@ -469,7 +469,7 @@ def cmd_openbuild(a):
     else:
         cand = out / 'candidates.txt'
         ctx.step('openbuild-candidates', python(OPENBUILD / 'candidates.py', cand, *(['--notable'] if a.notable else []),
-                                                  *(['--interesting'] if a.interesting else [])), env)
+                                                  *(['--interesting'] if a.interesting else []), *(['--wide'] if a.wide else [])), env)
         lines = [ln.split() for ln in cand.read_text().splitlines() if ln.strip()]
         targets = [(k, pid) for k, pid, _ in lines][: a.limit or None]
     jobs = []
@@ -695,6 +695,8 @@ def parser():
     s.add_argument('--notable', action='store_true', help='with no target: also single outlines OSM marks as notable (wikidata, historic, tourism)')
     s.add_argument('--interesting', action='store_true', help='with no target: --notable plus civic, cultural, religious, school and hotel buildings, '
                    'tall ones, heritage, domes and towers, and large named buildings (openbuild/interest.py)')
+    s.add_argument('--wide', action='store_true', help='with no target: --interesting plus documented, mid-rise (15 m or 5 levels), named (150 m2) '
+                   'and large commercial buildings, and any the survey puts 15 m tall (prepare first; openbuild/interest.py)')
     s.add_argument('--lidar', choices=['prefer', 'fill', 'off'], default='prefer', help='measured heights, roofs and levels from the lidar survey')
     s.add_argument('--lidar-depth', type=int, default=10)
     s.add_argument('--no-wikidata', action='store_true'); s.add_argument('--no-aerial', action='store_true')

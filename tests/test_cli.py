@@ -102,6 +102,22 @@ class Engine(unittest.TestCase):
         self.assertEqual(reasons({'building': 'garages', 'name': 'Garage Row'}, 900), [])      # dull unless tall
         self.assertEqual(reasons({'building': 'house', 'start_date': '1962'}, 300), [])
 
+    def test_wide_buildings(self):
+        sys.path.insert(0, str(ENGINE / 'openbuild'))
+        from interest import wide_reasons
+        self.assertEqual(wide_reasons({'building': 'yes', 'start_date': '1972'}, 200), ['documented'])
+        self.assertEqual(wide_reasons({'building': 'apartments', 'building:levels': '5'}, 300), ['midrise'])
+        self.assertEqual(wide_reasons({'building': 'yes', 'height': '15.5'}, 300), ['midrise'])
+        self.assertEqual(wide_reasons({'building': 'yes', 'name': 'Corner Market'}, 250), ['named-small'])
+        self.assertEqual(wide_reasons({'building': 'retail'}, 1200), ['commercial'])
+        self.assertEqual(wide_reasons({'building': 'yes', 'shop': 'hardware'}, 1500), ['commercial'])
+        self.assertEqual(wide_reasons({'building': 'yes'}, 600, measured_m=17.2), ['measured'])
+        self.assertEqual(wide_reasons({'building': 'yes'}, 600, measured_m=14.9), [])
+        self.assertEqual(wide_reasons({'building': 'garage', 'name': 'Garage Row'}, 900), [])               # dull unless tall
+        self.assertEqual(wide_reasons({'building': 'garage'}, 900, measured_m=18), ['measured'])           # a parking structure
+        self.assertEqual(wide_reasons({'building': 'yes', 'name': 'Kiosk Corner'}, 90), [])                 # under 100 m2
+        self.assertEqual(wide_reasons({'building': 'retail'}, 800), [])
+
     def test_underground_buildings(self):
         sys.path.insert(0, str(ENGINE))
         from osm_rules import underground, built

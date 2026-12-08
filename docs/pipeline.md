@@ -95,7 +95,10 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    `validate.py`, `interest.py`): candidates are buildings with two or more mapped `building:part` shapes (with `--notable`
    also single outlines OSM marks with a wikidata, historic or tourism tag; with `--interesting` also single outlines of
    100 m2 or more that are civic, cultural, religious, school, hospital, transport or hotel buildings, 25 m or 7 levels
-   tall, heritage or built before 1946, domed, spired or towered, or named on 400 m2 or more; each row records why).
+   tall, heritage or built before 1946, domed, spired or towered, or named on 400 m2 or more; each row records why;
+   with `--wide` also documented ones (wikipedia, wikidata, historic or start_date), 15 m or 5 levels tall, named on
+   150 m2, commercial, office or retail on 1,000 m2, or 15 m tall in the survey (the tile data's measured height, so
+   after `prepare`, and for cities with `sources.lidar.heights` after `lidar`), with ids after all of `--interesting`'s).
    In every mode a building OSM puts under the ground is left out (`engine/osm_rules.py`: location=underground, indoor
    or underwater, building=underground, or a negative layer with no height or levels, as for stations under a plaza),
    and so is one mapped as gone; `candidates.json` lists them under `left_out`. Each part's top, roof shape and pitch are measured from
