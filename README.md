@@ -109,8 +109,9 @@ that is not mapped (St. Mary's Cathedral, second) stays a plain mass.*
 
 ## Install
 
-Python 3.11 or newer, and Blender 4.5 LTS for the stages that render or author meshes in Blender (renders, street
-survey, palms, street library, OpenBuild previews). Generation itself is pure Python.
+Python 3.11 or newer, and Blender 4.5 LTS or 5.0 for the stages that render or author meshes in Blender (renders,
+street survey, palms, street library, OpenBuild previews). Generation itself is pure Python. Blender 5.0 renamed the
+physically based sky; `engine/blender_compat.py` picks the one the running Blender has.
 
 ```bash
 git clone https://github.com/faridani/citybuild

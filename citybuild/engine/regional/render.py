@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import world
 import views
 from device import configure
+from blender_compat import physical_sky
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
@@ -284,11 +285,8 @@ for cls, asset_id in (('conifer', 'tree_monterey_pine_large'), ('broadleaf', 'tr
 wd = bpy.data.worlds.new('sky'); sc.world = wd; wd.use_nodes = True
 nt = wd.node_tree; bg = nt.nodes['Background']
 sky = nt.nodes.new('ShaderNodeTexSky')
-try:
-    sky.sky_type = 'NISHITA'; sky.sun_elevation = math.radians(24); sky.sun_rotation = math.radians(250); sky.altitude = 1500; sky.air_density = 1.6; sky.dust_density = 2.5
-    sky.sun_disc = False          # the sun lamp below is the only sun (the sky's own disc would light the scene twice)
-except Exception:
-    pass
+# The sun lamp below is the only sun (the sky's own disc would light the scene twice).
+physical_sky(sky, sun_elevation=math.radians(24), sun_rotation=math.radians(250), altitude=1500, air_density=1.6, dust_density=2.5, sun_disc=False)
 nt.links.new(sky.outputs['Color'], bg.inputs['Color']); bg.inputs['Strength'].default_value = .14
 bpy.ops.object.light_add(type='SUN', rotation=(math.radians(66), 0, math.radians(-110)))
 sun = bpy.context.object; sun.data.energy = 4.5; sun.data.color = (1, .88, .74); sun.data.angle = math.radians(1.5)

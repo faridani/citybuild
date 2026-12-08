@@ -16,6 +16,7 @@ from pathlib import Path
 from mathutils import Vector,Matrix
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from common import *
+from blender_compat import physical_sky
 from render import import_glb,shade,camera
 from a2_render import templates,kit_template,instance,context_materials
 DRIVE={'primary','secondary','tertiary','residential','unclassified','living_street','primary_link','secondary_link','tertiary_link'}
@@ -184,7 +185,7 @@ def main():
     shade(root/'palette.json' if (root/'palette.json').exists() else None);context_materials()
     scene=bpy.context.scene;scene.render.engine='CYCLES';scene.cycles.samples=a.samples;scene.cycles.use_denoising=True;scene.cycles.max_bounces=4;scene.cycles.transparent_max_bounces=8;from device import configure;print('DEVICE',configure(scene),flush=True)
     scene.render.resolution_x=a.width;scene.render.resolution_y=round(a.width*9/16);scene.render.resolution_percentage=100;scene.render.image_settings.file_format='JPEG';scene.render.image_settings.quality=88;scene.view_settings.view_transform='AgX';scene.view_settings.look='AgX - Medium High Contrast';scene.view_settings.exposure=.6
-    world=bpy.data.worlds.new('Coastal haze');world.use_nodes=True;sky=world.node_tree.nodes.new('ShaderNodeTexSky');sky.sky_type='NISHITA';sky.sun_elevation=math.radians(11);sky.sun_rotation=math.radians(210);sky.sun_disc=False;sky.air_density=1.1;sky.dust_density=1.8;world.node_tree.links.new(sky.outputs['Color'],world.node_tree.nodes.get('Background').inputs['Color']);world.node_tree.nodes.get('Background').inputs['Strength'].default_value=.24;scene.world=world
+    world=bpy.data.worlds.new('Coastal haze');world.use_nodes=True;sky=world.node_tree.nodes.new('ShaderNodeTexSky');physical_sky(sky,sun_elevation=math.radians(11),sun_rotation=math.radians(210),sun_disc=False,air_density=1.1,dust_density=1.8);world.node_tree.links.new(sky.outputs['Color'],world.node_tree.nodes.get('Background').inputs['Color']);world.node_tree.nodes.get('Background').inputs['Strength'].default_value=.24;scene.world=world
     light=bpy.data.lights.new('Warm low sun','SUN');light.energy=3.1;light.angle=math.radians(1.2);light.color=(1,.79,.59);sun=bpy.data.objects.new('Warm low sun',light);bpy.context.collection.objects.link(sun);sun.rotation_euler=(math.radians(76),math.radians(-8),math.radians(-125))
     if a.fog:
      bpy.ops.mesh.primitive_cube_add(size=1,location=(0,0,450));fog=bpy.context.object;fog.scale=(4000,4000,1500);fog.name='Atmospheric volume';mat=bpy.data.materials.new('Atmosphere');mat.use_nodes=True;nodes=mat.node_tree.nodes;nodes.clear();o=nodes.new('ShaderNodeOutputMaterial');vol=nodes.new('ShaderNodeVolumePrincipled');vol.inputs['Density'].default_value=.0002;vol.inputs['Color'].default_value=(.72,.77,.81,1);vol.inputs['Anisotropy'].default_value=.25;mat.node_tree.links.new(vol.outputs['Volume'],o.inputs['Volume']);fog.data.materials.append(mat)

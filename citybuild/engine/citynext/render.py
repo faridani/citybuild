@@ -5,6 +5,7 @@ from mathutils import Vector,Matrix
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from common import *
+from blender_compat import physical_sky
 def read(p):return json.loads(gzip.decompress(p.read_bytes()) if p.suffix=='.gz' else p.read_bytes())
 def import_glb(path):
     temp=None
@@ -92,7 +93,7 @@ def render_tile(name,args):
     shade();scene=bpy.context.scene;scene.render.engine='CYCLES';scene.cycles.samples=args.samples;scene.cycles.use_denoising=True;scene.cycles.max_bounces=5;scene.cycles.transparent_max_bounces=8
     from device import configure;print('DEVICE',configure(scene),flush=True)
     scene.render.resolution_x=args.width;scene.render.resolution_y=round(args.width*9/16);scene.render.resolution_percentage=100;scene.render.image_settings.file_format='PNG';scene.view_settings.view_transform='AgX';scene.view_settings.exposure=.7
-    world=bpy.data.worlds.new('Hazy coastal sky');world.use_nodes=True;sky=world.node_tree.nodes.new('ShaderNodeTexSky');sky.sky_type='NISHITA';sky.sun_elevation=math.radians(13);sky.sun_rotation=math.radians(235);sky.sun_disc=False;sky.air_density=1.1;sky.dust_density=1.5;world.node_tree.links.new(sky.outputs['Color'],world.node_tree.nodes.get('Background').inputs['Color']);world.node_tree.nodes.get('Background').inputs['Strength'].default_value=.22;scene.world=world
+    world=bpy.data.worlds.new('Hazy coastal sky');world.use_nodes=True;sky=world.node_tree.nodes.new('ShaderNodeTexSky');physical_sky(sky,sun_elevation=math.radians(13),sun_rotation=math.radians(235),sun_disc=False,air_density=1.1,dust_density=1.5);world.node_tree.links.new(sky.outputs['Color'],world.node_tree.nodes.get('Background').inputs['Color']);world.node_tree.nodes.get('Background').inputs['Strength'].default_value=.22;scene.world=world
     light=bpy.data.lights.new('Low warm sun','SUN');light.energy=3.5;light.angle=math.radians(2);light.color=(1,.76,.52);sun=bpy.data.objects.new('Low warm sun',light);bpy.context.collection.objects.link(sun);sun.rotation_euler=(math.radians(72),math.radians(-12),math.radians(-120))
     bpy.ops.mesh.primitive_cube_add(size=1,location=(0,0,350));fog=bpy.context.object;fog.name='Coastal aerial haze';fog.scale=(2600,2600,1000);mat=bpy.data.materials.new('Atmosphere');mat.use_nodes=True;nodes=mat.node_tree.nodes;nodes.clear();out=nodes.new('ShaderNodeOutputMaterial');volume=nodes.new('ShaderNodeVolumePrincipled');volume.inputs['Density'].default_value=.00018;volume.inputs['Color'].default_value=(.78,.81,.84,1);volume.inputs['Anisotropy'].default_value=.35;mat.node_tree.links.new(volume.outputs['Volume'],out.inputs['Volume']);fog.data.materials.append(mat)
     graph=read(folder/'roads.json.gz');roads=[r for r in graph['roads'] if r['class'] in ['residential','tertiary','secondary','primary','unclassified'] and not r['bridge'] and not r['tunnel'] and len(r['points_enu_m'])>1]
