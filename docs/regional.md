@@ -40,12 +40,29 @@ The Yosemite Valley test (8 chunks, El Capitan to Half Dome): 45,000 to 123,000 
 10 seconds a chunk once its downloads are cached, the downloads a few minutes (USGS services reset connections often
 and are retried).
 
-`citybuild region-render` renders an aerial and every view in `region.views` (`from` and `to` as latitude, longitude
-and metres above sea level, or `above_ground_m` for the camera; a camera is never put below the terrain). The
-Tahoe-Yosemite config has Tunnel View, Glacier Point and El Capitan Meadow. What they show today: the valley's shape,
-walls, forest and meadows in the right places, under a low sun with height-dependent haze; the big walls are smooth
-curtains because a 7.8 m heightfield cannot hold a vertical face (the landform packages below are the fix), and the
-trees are the street library's coastal pine and oak, not Sierra species.
+`citybuild region-render` renders an aerial and every view in `region.views` whose camera and target both lie on the
+chunks given (`from` and `to` as latitude, longitude and metres above sea level, or `above_ground_m` for the camera; a
+camera is never put below the terrain). The Tahoe-Yosemite config has Tunnel View, Glacier Point and El Capitan Meadow
+for Yosemite, and for Tahoe Emerald Bay from Inspiration Point, Tahoe City's shore, South Lake Tahoe's beach towards
+Mount Tallac and Heavenly's ridge above Stateline (cameras at OpenStreetMap viewpoints and GNIS places, each checked for
+a clear line over the DEM). A render of Tahoe's chunks leaves Yosemite's views out and says so; with no view on the
+chunks it renders two aerials. `renders/region/render.json` lists the views rendered and left out (and why), the trees
+drawn and any not drawn. Trees are street-library models: when the workspace has no street library
+(`paths.street-library` in `citybuild.json`) or it lacks the tree models, the command warns before and after the render,
+and the renders have no trees.
+
+The ground texture is projected from above, so on a cliff one 7.8 m texel runs down tens of metres of wall as a
+streak. The renderer replaces it where the shading normal is steeper than 30-50° (a 7.8 m heightfield leans a real
+wall back) with granite from 3D noise in world space (large and small patches, faint water stains, a little bump), so
+walls read as rock in every direction and chunks still meet; all ground also gets a grain and bump at metre scale,
+which the texels lack. An engine should do the same, blending a world-aligned or triplanar rock in by the normal's
+slope. A viewpoint is a clearing: the renderer leaves out the trees within 20 m of a camera on the ground and within
+60 m inside its lens's view (`trees_cleared_at_cameras` in render.json; the chunk data keeps them).
+
+What the views show today: the valley's shape, walls, forest and meadows in the right places, under a low sun with
+height-dependent haze. The big walls are smooth curtains because a 7.8 m heightfield cannot hold a vertical face (the
+landform packages below are the fix). The trees are the street library's coastal pine and oak, not Sierra species:
+their foliage cards read as broadleaf clumps at close range.
 
 Roads and trails come from Geofabrik's `norcal` and `nevada` extracts (`sources.osm.extracts`): `citybuild region`
 downloads each once into `downloads/osm-extract` (a role a workspace can map to a folder shared with others), reads

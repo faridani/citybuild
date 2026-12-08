@@ -236,6 +236,66 @@
           1750
         ],
         "lens": 24
+      },
+      {
+        "name": "emerald-bay",
+        "from": [
+          38.94674,
+          -120.09811
+        ],
+        "above_ground_m": 1.7,
+        "to": [
+          38.9575,
+          -120.095,
+          1898
+        ],
+        "lens": 24,
+        "note": "Inspiration Point (OpenStreetMap viewpoint node 342629488), 15 m north where the DEM gives a clear line over the bay and Fannette Island"
+      },
+      {
+        "name": "tahoe-city-shore",
+        "from": [
+          39.17051,
+          -120.13675
+        ],
+        "above_ground_m": 1.7,
+        "to": [
+          39.145,
+          -120.155,
+          1531
+        ],
+        "lens": 28,
+        "note": "Tahoe City's beach south-east of the GNIS point, looking south-south-west along the west shore: the near shore and its pines on the right, the lake on the left, the horizon in the upper third"
+      },
+      {
+        "name": "south-lake-tahoe",
+        "from": [
+          38.94453,
+          -119.98546
+        ],
+        "above_ground_m": 1.7,
+        "to": [
+          38.93,
+          -120.07,
+          2200
+        ],
+        "lens": 35,
+        "note": "the water's edge north of Al Tahoe (GNIS), looking west across the lake's south end to Mount Tallac"
+      },
+      {
+        "name": "heavenly-ridge",
+        "from": [
+          38.94022,
+          -119.91881
+        ],
+        "above_ground_m": 1.7,
+        "to": [
+          38.975,
+          -120.02,
+          1898
+        ],
+        "lens": 28,
+        "note": "the viewpoint at 2,782 m on the ridge above Stateline (OpenStreetMap node 1109915966), looking west-north-west over South Lake Tahoe and the lake"
       }
     ]
   },
