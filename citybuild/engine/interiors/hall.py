@@ -34,13 +34,17 @@ HALL = {
     'balustrade_m': {'height': 1.07, 'post_pitch': 1.35, 'baluster_pitch': .15},
     'front_m': {'base': .45, 'door': [1.8, 2.7], 'mullion_pitch': 1.2, 'counter': [.90, .65], 'gap': 1.0, 'header': [.35, .05],
                 'top': 3.0, 'crate': [.52, .36, .20]},
-    'globe_pitch_m': 10.8, 'globe_m': [8.5, .30],
+    'globe_pitch_m': 10.8, 'globe_m': [8.5, .22],
     'floor_m': {'border': [.55, .30], 'strip': .12, 'medallion': [3.40, 3.25, 2.60, 2.45, 1.25, 1.10, .35]},
     'counter_m': [.9, .6], 'shelf_m': [2.1, .45, 1.25], 'table_m': [2.4, 1.0, .85], 'bistro_m': [.35, .74, 2.2],
 }
 GLAZED = {'cafe', 'restaurant', 'fast_food', 'ice_cream', 'bar', 'pub'}       # glazed fronts; other shops are stalls
 CLOSED = {'toilets'}                                                          # a solid front with a door
-PRODUCE = ['produce_green', 'produce_red', 'produce_orange', 'produce_yellow']
+# What a crate holds: (material, shape, size in metres): round fruit and vegetables (their diameter), long ones (their
+# length), heads (their diameter).
+PRODUCE = [('produce_red', 'round', .085), ('produce_orange', 'round', .09), ('produce_yellow', 'round', .075),
+           ('produce_green', 'round', .08), ('produce_orange', 'carrot', .19), ('produce_green', 'zucchini', .22),
+           ('produce_purple', 'eggplant', .18), ('produce_leaf', 'head', .16), ('produce_green', 'head', .13)]
 GOODS = ['goods', 'goods_light', 'goods_dark', 'produce_green', 'goods']
 
 
@@ -483,9 +487,9 @@ def infill(it, X, P, d, out, s0, s1, top, kind, door, room):
             solid('shop_base', a + .04, b - .04, z0, z0 + .10, D - .12, D / 2 - .1, ms=(it.props,), coll=False)
             solid('counter_wood', a, b, z0 + .10, z0 + H - .04, D, D / 2 - .1, ms=(it.props,))
             solid('counter_wood_top', a - .03, b + .03, z0 + H - .04, z0 + H, D + .06, D / 2 - .1, ms=(it.props,), coll=False)
-            n = int((b - a - .1) / (F['crate'][0] + .20))
+            n = min(2, int((b - a - .2) / (F['crate'][0] + .12)))           # up to two crates near the part's middle
             for k in range(n):
-                x = a + .05 + (k + .5) * (b - a - .1) / n
+                x = (a + b) / 2 + (k - (n - 1) / 2) * (F['crate'][0] + .12)
                 crate(it, P(x, D / 2 - .15), d, z0 + H, zlib.crc32(f"{room['id']}{k}{a:.1f}".encode()))
         for x in (s0, s1):
             on_gap = gap is not None and gap[0] - .01 <= x <= gap[1] + .01
@@ -531,33 +535,128 @@ def infill(it, X, P, d, out, s0, s1, top, kind, door, room):
             'source': 'rule: a way into each shop through its front on the nave, a hall or a corridor'}})
 
 
+_G = (1 + 5 ** .5) / 2
+ICO_V = np.array([(-1, _G, 0), (1, _G, 0), (-1, -_G, 0), (1, -_G, 0), (0, -1, _G), (0, 1, _G), (0, -1, -_G), (0, 1, -_G),
+                  (_G, 0, -1), (_G, 0, 1), (-_G, 0, -1), (-_G, 0, 1)], float)
+ICO_V /= np.linalg.norm(ICO_V, axis=1)[:, None]
+ICO_F = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+         (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)]
+
+
+def tumble(rng):
+    """A random rotation (3 x 3), uniform over all turns."""
+    q, r = np.linalg.qr(rng.normal(size=(3, 3)))
+    q = q * np.sign(np.diag(r))
+    return q if np.linalg.det(q) > 0 else -q
+
+
+def round_item(c, radii, M, rng=None, bump=0.):
+    """A round piece of produce: an icosahedron (20 triangles) stretched to radii (x, y, z), smooth-shaded, placed at c
+    with the local axes M; bump varies each corner's distance (heads of lettuce and cabbage)."""
+    s = 1 + bump * rng.uniform(-1, 1, (12, 1)) if bump else np.ones((12, 1))
+    loc = ICO_V * s * np.asarray(radii, float)
+    world = loc @ M.T + np.asarray(c, float)
+    nrm = (ICO_V / np.asarray(radii, float)) @ M.T
+    return [[world[a], world[b], world[q]] for a, b, q in ICO_F], [[nrm[a], nrm[b], nrm[q]] for a, b, q in ICO_F]
+
+
+def item(c, M, radius, n, k, rng=None, bump=0.):
+    """One piece of produce: a smooth body of n segments and k bands round its own axis (local z), each ring's
+    radius from radius(theta) (theta 0 to pi from one end to the other), placed at c with the local axes M (3 x 3,
+    columns x, y, z); bump varies each point's radius (heads of lettuce). Returns triangles and their vertex normals."""
+    th, ph = np.linspace(0, math.pi, k + 1), np.linspace(0, 2 * math.pi, n + 1)
+    jit = 1 + bump * rng.uniform(-1, 1, (k + 1, n + 1)) if bump else np.ones((k + 1, n + 1))
+    jit[:, -1] = jit[:, 0]
+    rx, rz = np.array([radius(t)[0] for t in th]), np.array([radius(t)[1] for t in th])
+    loc = np.zeros((k + 1, n + 1, 3))
+    loc[..., 0] = (rx[:, None] * np.cos(ph)[None, :]) * jit
+    loc[..., 1] = (rx[:, None] * np.sin(ph)[None, :]) * jit
+    loc[..., 2] = rz[:, None] * np.ones(n + 1)[None, :]
+    # Normals from neighbouring points along both directions of the surface.
+    dth = np.gradient(loc, axis=0)
+    dph = np.gradient(np.concatenate([loc[:, -2:-1], loc, loc[:, 1:2]], axis=1), axis=1)[:, 1:-1]
+    nrm = np.cross(dth, dph)
+    pole = np.linalg.norm(nrm, axis=2) < 1e-9
+    nrm[pole] = loc[pole] - np.array([0., 0., 0.])
+    nrm[0, :] = [0., 0., 1.]
+    nrm[-1, :] = [0., 0., -1.]
+    world = loc @ M.T + np.asarray(c, float)
+    wn = nrm @ M.T
+    tris, nrms = [], []
+    for i in range(k):
+        for j in range(n):
+            a, b, cc, dd = (i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)
+            faces = [(a, b, cc)] if i == 0 else [(a, b, dd)] if i == k - 1 else [(a, b, cc), (a, cc, dd)]
+            for f in faces:
+                tris.append([world[q] for q in f]); nrms.append([wn[q] for q in f])
+    return tris, nrms
+
+
 def crate(it, p, d, z, seed):
-    """A wooden produce crate (0.52 by 0.36 m, 0.2 m high) on a counter: its sides and a rim 2 cm thick, heaped with
-    produce in a smooth mound from 4 cm under the rim to 9 cm over it, smooth-shaded (props)."""
+    """A wooden produce crate (0.52 by 0.36 m, 0.2 m high) on a counter: its sides and a rim 2 cm thick, filled to
+    5 cm under the rim and heaped with single pieces of one kind of produce, each of its own size, place and turn
+    (props): round fruit in a layer and part of a second, or heads of lettuce or cabbage (icosahedra, 20 triangles
+    each, the heads uneven), or carrots, zucchini or eggplant laid in two rows (16 each); about 300 triangles a crate."""
     L, W, H = HALL['front_m']['crate']
     w = np.array([-d[1], d[0]])
     p = np.asarray(p, float)
     outer = fitout.rect(p, d, L, W)
     it.props.sides('crate', outer, z, z + H)
     it.props.horizontal('crate', outer.difference(fitout.rect(p, d, L - .04, W - .04)), z + H, True)
-    mat = PRODUCE[seed % len(PRODUCE)]
-    hx, hy, top = L / 2 - .02, W / 2 - .02, .13 + .03 * ((seed >> 3) % 3)
-    nx, ny = 4, 3
-    xs, ys = np.linspace(-1, 1, nx + 1), np.linspace(-1, 1, ny + 1)
-    hgt = lambda a, b: z + H - .04 + top * (1 - a * a) * (1 - b * b)
-    pt = lambda a, b: (*(p + d * a * hx + w * b * hy), hgt(a, b))
+    rng = np.random.default_rng(seed)
+    mat, shape_, size = PRODUCE[int(rng.integers(len(PRODUCE)))]
+    Li, Wi = L - .04, W - .04
+    zf = z + H - .05
+    it.props.horizontal(mat, fitout.rect(p, d, Li, Wi), zf, True)
+    up = np.array([0., 0., 1.])
+    D3, W3 = np.array([*d, 0.]), np.array([*w, 0.])
+    tris, nrms, dtris, dnrms = [], [], [], []
 
-    def nrm(a, b):
-        ga, gb = -2 * a * (1 - b * b) * top / hx, -2 * b * (1 - a * a) * top / hy
-        n = np.array([0., 0., 1.]) - np.array([*(d * ga + w * gb), 0.])
-        return n / np.linalg.norm(n)
-    tris, nrms = [], []
-    for i in range(nx):
-        for j in range(ny):
-            q = [(xs[i], ys[j]), (xs[i + 1], ys[j]), (xs[i + 1], ys[j + 1]), (xs[i], ys[j + 1])]
-            for t in ((q[0], q[1], q[2]), (q[0], q[2], q[3])):
-                tris.append([pt(*v) for v in t]); nrms.append([nrm(*v) for v in t])
+    def at(a, b, h):
+        return np.array([*(p + d * a + w * b), h])
+
+    def turn(t):
+        return np.column_stack([D3 * math.cos(t) + W3 * math.sin(t), -D3 * math.sin(t) + W3 * math.cos(t), up])
+    if shape_ in ('round', 'head'):
+        r = size / 2
+        cols, rows = max(2, int(Li / size)), max(1, int(Wi / size))
+        sx, sy = Li / cols, Wi / rows
+        spots = [(-Li / 2 + (i + .5) * sx, -Wi / 2 + (j + .5) * sy, 0) for i in range(cols) for j in range(rows)]
+        spots += [(-Li / 2 + (i + 1) * sx, -Wi / 2 + (j + 1) * sy, 1) for i in range(cols - 1) for j in range(rows - 1) if rng.random() < .45]
+        for a, b, layer in spots:
+            s = r * rng.uniform(.88, 1.12)
+            a, b = a + rng.uniform(-.12, .12) * s, b + rng.uniform(-.12, .12) * s
+            if shape_ == 'round':
+                zr = s * rng.uniform(.86, .95)
+                t, nn = round_item(at(a, b, zf + zr * .8 + layer * s * 1.2), (s, s, zr), tumble(rng))
+            else:
+                zr = s * .8
+                t, nn = round_item(at(a, b, zf + zr * .75 + layer * s), (s, s, zr), turn(rng.uniform(0, 6.3)), rng, .12)
+            deep = rng.random() < .35                                      # a deeper shade, as produce varies
+            (dtris if deep else tris).extend(t); (dnrms if deep else nrms).extend(nn)
+    else:
+        Lg = size
+        r = Lg * (.13 if shape_ == 'carrot' else .16 if shape_ == 'zucchini' else .22)
+        prof = {'carrot': lambda th: (r * math.sin(th) ** .6 * (.3 + .7 * th / math.pi), Lg / 2 * math.cos(th)),
+                'zucchini': lambda th: (r * math.sin(th) ** .45, Lg / 2 * math.cos(th)),
+                'eggplant': lambda th: (r * math.sin(th) ** .7 * (.55 + .45 * th / math.pi), Lg / 2 * math.cos(th))}[shape_]
+        across, along = max(2, int(Wi / (2.2 * r))), max(1, int(Li / (Lg * 1.02)))
+        for layer in (0, 1):
+            for i in range(along):
+                for j in range(across - layer):
+                    a = -Li / 2 + (i + .5) * Li / along + rng.uniform(-.04, .04)
+                    b = -Wi / 2 + (j + .5 + layer * .5) * Wi / across
+                    t0 = rng.uniform(-.18, .18) + (math.pi if rng.random() < .5 else 0.)
+                    ax = D3 * math.cos(t0) + W3 * math.sin(t0)
+                    side = np.cross(up, ax)
+                    M = np.column_stack([side, up, ax])
+                    sc = rng.uniform(.9, 1.1)
+                    t, nn = item(at(a, b, zf + r * .9 + layer * r * 1.5), M, lambda th, sc=sc: tuple(v * sc for v in prof(th)), 4, 3)
+                    deep = rng.random() < .35
+                    (dtris if deep else tris).extend(t); (dnrms if deep else nrms).extend(nn)
     it.props.smooth(mat, tris, nrms)
+    if dtris:
+        it.props.smooth(mat + '_deep', dtris, dnrms)
 
 
 def fronts(it):
@@ -937,7 +1036,8 @@ def trusses(it):
         if count % 2 == 0:
             zp = z0 + HALL['globe_m'][0]
             q = p + w * mid
-            fitout.box3(it.visual, 'steel', q, u, .02, .02, zp + HALL['globe_m'][1], crown)
+            fitout.box3(it.visual, 'steel', q, u, .02, .02, zp + HALL['globe_m'][1] + .08, crown)
+            it.visual.cylinder('frame_bronze', q, .075, zp + HALL['globe_m'][1] - .03, zp + HALL['globe_m'][1] + .08, 12, top=True, bottom=True)
             globe(it.visual, 'diffuser', (*q, zp), HALL['globe_m'][1])
             it.lights.append({'id': f"{it.nave['id']}-globe{count // 2}", 'kind': 'pendant', 'space': it.nave['id'], 'at_enu_m': [round(q[0], 2), round(q[1], 2), round(zp, 2)],
                               'direction': [0, 0, -1], 'intensity': 'high', 'colour_temperature_k': 3000})
@@ -1060,9 +1160,9 @@ def table(it, c, u, z, seed):
         for sy in (-1, 1):
             fitout.box3(it.props, 'steel_dark', c + u * sx * (L / 2 - .08) + w * sy * (W / 2 - .08), u, .05, .05, z, z + H - .05)
     fitout.box3(it.props, 'timber', c, u, L - .2, W - .2, z + .25, z + .28)
-    for k in range(4):
+    for k in (-1, 1):
         for j in (-1, 1):
-            crate(it, c + u * (-L / 2 + .3 + k * .6) + w * j * .22, u, z + H, seed + k * 2 + (j > 0))
+            crate(it, c + u * k * .55 + w * j * .22, u, z + H, seed + (k > 0) * 2 + (j > 0))
     g = fitout.rect(c, u, L, W)
     it.coll.prism('timber', g, z, z + H)
     it.obstacles[0.].append(g)

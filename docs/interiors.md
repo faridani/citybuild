@@ -364,8 +364,8 @@ halls), its walls and its doors. The upper floors are hardly mapped and stay clo
   what the space behind it calls for,
   under a glazed fanlight (a transom, five spokes and an inner ring of bronze bars):
   - **stalls** (shops without a café or restaurant tag): an open front with a warm wood counter 0.9 m high and 0.65 m
-    deep on a dark plinth, open crates heaped with produce on it, steel posts at its ends and a timber header with a
-    blank painted board;
+    deep on a dark plinth, open crates on it heaped with single pieces of produce, steel posts at its ends and a timber
+    header with a blank painted board;
   - **glazed fronts** (cafés, restaurants, ice cream): a dark base, glass between bronze mullions, a 1.8 m door;
   - **closed fronts** (toilets): plaster with a door;
   - halls and corridors: an open arch.
@@ -386,7 +386,7 @@ halls), its walls and its doors. The upper floors are hardly mapped and stay clo
     middle;
   - posts and diagonals between.
 
-  Globe pendants hang 8.5 m up from every other truss.
+  Globe pendants 0.44 m across under a bronze fitter hang 8.5 m up from every other truss.
 - **The lantern** is a skylight down the spine, 5 m wide, wherever the shell's roof over it is no more than 0.7 m under
   its top (kept 0.2 m clear of that line). The shell's roof is a low hip, rising 0.16 from its eave to
   `main_roof_top_m` (from `source-evidence.json`).
@@ -416,7 +416,8 @@ halls), its walls and its doors. The upper floors are hardly mapped and stay clo
 - all 63 spaces (48 shops, 14 halls, the nave) and all 11 entries reachable for the cat;
 - no vertex outside the shell's reservation;
 - one lantern 177.7 m long through one roof `host_opening`;
-- triangles: `lod0` 182,927, `lod1` 35,496, `collision` 22,966, props 96,126; 82 light anchors.
+- triangles: `lod0` 183,499, `lod1` 35,496, `collision` 22,966, props 195,540 (126,000 of them produce: 373 crates of about
+  340, every piece its own size, turn and shade); 82 light anchors.
 
 **For the game:**
 - The shell's collision fills its interior zone with a solid block, which its generator makes. It must go where this
