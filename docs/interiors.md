@@ -163,7 +163,8 @@ turn them into reverb and ambience zones, and into the light transition at the e
 - The union of the spaces on a level is its floor, and that union's outline is the perimeter wall.
 - Edges two spaces share become partitions.
 - Mapped door nodes become openings.
-- Where the map gives none, each room gets one door on its longest edge shared with a corridor or hall.
+- Where the map gives none, each room gets one door on its longest edge shared with a corridor or hall, a public
+  one (no access restriction) where it has one.
 - A reachability check from the entries adds openings until every space connects.
 
 ### Connectors
@@ -250,6 +251,11 @@ Each package records its results, and a package that fails is not installed.
 - **Reachability for the cat:** a capsule of radius 0.105 m and half-height 0.23 m (0.46 m tall, and it cannot
   crouch), steps up to 0.22 m, and slopes up to 44 degrees. Clear height is 0.46 m. It must reach every space from every
   entry over the walkable surfaces. Unreachable spaces are listed.
+- **Closed spaces:** some spaces the map closes to the public. These are listed apart under `closed`, with why, and
+  they don't count in `reachable_spaces`:
+  - spaces with a restricted `access` (`no`, `private`, `permit`, `staff` and the like), such as a staff corridor
+    behind a mapped wall or a passage fenced off a platform;
+  - spaces with no way in but through such spaces.
 - **Entries:** the step from `outdoor_floor_m` to the first floor inside is at most 0.22 m, or a stair.
 - **Stairs** within the game's check; escalator inclines at most 30 degrees.
 - **Closure:** no gap wider than the capsule into a wall cavity or the space between floors.

@@ -783,7 +783,9 @@ class Interior:
                         shared.append((o, part))
             if not shared:
                 continue
-            door_line = max([x for x in shared if x[0]['kind'] != 'room'] or shared, key=lambda x: x[1].length)[1]
+            # The door: on an edge shared with a corridor or hall rather than a room, a public one (no access restriction)
+            # rather than a closed one, then the longest.
+            door_line = max(shared, key=lambda x: (x[0]['kind'] != 'room', str(x[0].get('access') or '') not in indoor.RESTRICTED, x[1].length))[1]
             mid = door_line.interpolate(.5, normalized=True)
             door = mid.buffer(RULES['door_clear_width_m'] / 2 + .05, cap_style='square')
             zc = z + CEILING('room')
@@ -795,7 +797,7 @@ class Interior:
                 self.obstacles[q].append(band)
             self.features.append({'type': 'Feature', 'geometry': mapping(mid), 'properties': {
                 'feature': 'opening', 'kind': 'door', 'level': q, 'clear_width_m': RULES['door_clear_width_m'], 'clear_height_m': RULES['door_clear_height_m'],
-                'room': r['id'], 'source': 'rule: one door per room on its longest edge shared with a corridor or hall'}})
+                'room': r['id'], 'source': 'rule: one door per room on its longest edge shared with a corridor or hall, a public one where it has one'}})
 
     def barriers(self, q, z, zc):
         for b in self.d['barriers']:
