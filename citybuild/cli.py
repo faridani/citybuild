@@ -18,7 +18,7 @@ from pathlib import Path
 from . import __version__
 from . import config as C
 from . import jobs as J
-from .jobs import CITYNEXT, OPENBUILD, PALMS, STREETLIB, REGIONAL, environment, python, blender, run, run_many
+from .jobs import CITYNEXT, OPENBUILD, PALMS, STREETLIB, REGIONAL, INTERIORS, environment, python, blender, run, run_many
 
 CPUS = os.cpu_count() or 4
 
@@ -281,6 +281,13 @@ def cmd_region(a):
             if a.force or not (ctx.path('region') / n / 'manifest.json').exists()]
     run_many(jobs, ctx.env(), a.workers, 'region chunks', retries=a.retries)
     print(f"Chunks: {ctx.path('region')}/<chunk>/ (terrain-lod0..2, water, roads, trees, names, manifest)")
+
+
+def cmd_interior(a):
+    ctx = Context(a)
+    for key in a.osm:
+        ctx.step('interior-' + key.replace('/', '-'), python(INTERIORS / 'build.py', '--osm', key, '--host', a.host, *(['--id', a.id] if a.id else [])))
+    print(f"Interiors: {ctx.path('interiors')}/<id>/ (interior.json, lod0, lod1, collision, walkable, props, plan and cuts; plans in preview/)")
 
 
 def cmd_region_render(a):
@@ -641,6 +648,12 @@ def parser():
     s.add_argument('--trees', choices=['landfire', 'lidar'], default='landfire')
     s.add_argument('--workers', type=int, default=4); s.add_argument('--retries', type=int, default=1); s.add_argument('--force', action='store_true')
     s.set_defaults(func=cmd_region)
+
+    s = sub.add_parser('interior', help='an explorable interior package from OpenStreetMap indoor mapping and rules (docs/interiors.md)')
+    s.add_argument('--osm', nargs='+', required=True, metavar='way/ID', help='the building(s), e.g. way/160331904 for Powell Street Station')
+    s.add_argument('--host', default='none', help='none (an interior with no shell, as a station under a plaza), landmark:<id> or tile-building:<id>')
+    s.add_argument('--id', help='package id (default: from the name)')
+    s.set_defaults(func=cmd_interior)
 
     s = sub.add_parser('region-render', help='review renders of regional chunks (Blender Cycles)')
     s.add_argument('--chunks'); s.add_argument('--around')

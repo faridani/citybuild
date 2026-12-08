@@ -14,6 +14,7 @@ OPENBUILD = ENGINE / 'openbuild'
 PALMS = ENGINE / 'palms'
 STREETLIB = ENGINE / 'streetlib'
 REGIONAL = ENGINE / 'regional'
+INTERIORS = ENGINE / 'interiors'
 
 # Set once by the CLI from --nice and --progress (or the CITYBUILD_NICE / CITYBUILD_PROGRESS environment variables).
 NICE = int(os.environ.get('CITYBUILD_NICE') or 0)
