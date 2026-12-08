@@ -277,7 +277,10 @@ citybuild -w sf interior --survey                                             # 
 ```
 
 `engine/interiors/` reads the building's outline and the indoor mapping within 120 m of it, and writes
-`<workspace>/interiors/<id>/`. A second run gives byte-identical files.
+`<workspace>/interiors/<id>/`. A second run gives byte-identical files. A building whose indoor mapping gives no space
+on any level (a few stairs, lifts and doors, but no rooms, corridors or platforms with a level) has no package. Its
+folder holds only `skipped.json`: why, and what the map has. The command prints `INTERIOR SKIPPED` and ends without an
+error, so a pipeline doesn't try it again. A rule-made interior would be needed (planned).
 
 **Where OpenStreetMap comes from.** The public Overpass servers refuse or time out when a pipeline asks for one
 building after another, so an interior reads OpenStreetMap from local extracts where it can:

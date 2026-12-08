@@ -152,6 +152,35 @@ print(json.dumps({"reach": v["reachable_spaces"], "unreachable": v["unreachable"
         self.assertEqual(out['door'][1], 6.0)                                   # on the 6 m edge with the station's corridor (y = 6),
         self.assertTrue(20 < out['door'][0] < 26)                               # not the 10 m one with the staff corridor (x = 20)
 
+    def test_a_building_with_too_little_indoor_mapping_is_skipped(self):
+        """Stairs, lifts and doors but no space with a level (as at the Main Library): no package, only skipped.json
+        with what the map has, and an earlier try's outputs gone; and a plan sheet never needs a level to write into
+        preview/."""
+        code = '''import sys;sys.path.insert(0,".")
+import json, numpy as np, build, package
+from common import OUT
+from shapely.geometry import box, LineString, Point
+C = lambda osm, lv, line: {"osm": osm, "levels": lv, "geometry": LineString(line), "tags": {"highway": "steps", "incline": "up"}}
+d = {"spaces": [], "barriers": [], "openings": [{"osm": "node/3", "levels": [], "geometry": Point(0, 5), "tags": {"entrance": "main"}}],
+     "fittings": [], "tracks": [], "open": [], "connectors": [C("way/4", [0., 1.], [(10, 3), (16, 3)])]}
+class H:
+    def __call__(self, x, y): return np.zeros(np.shape(x)) if np.ndim(x) else 0.
+it = build.Interior("way/9", box(0, 0, 40, 20), d, H(), {"kind": "none"}); it.rules, it.palette = build.RULES, build.PALETTE
+it.levels(); it.spaces()
+folder = OUT / "lib-interior"
+folder.mkdir(parents=True); (folder / "plan.geojson").write_text("{}"); (folder / "cuts.geojson").write_text("{}")
+osm = OUT / "osm.json"; osm.write_text("{}")
+doc = package.skip(it, "lib-interior", "way/9", {"building": "civic", "amenity": "library", "name": "x"}, osm, d)
+package.sheet(it, {}, {}, OUT / "empty-interior")
+print(json.dumps({"spaces": len(it.space), "files": sorted(p.name for p in folder.iterdir()), "mapped": doc["mapped"], "building": doc["building"],
+                  "preview": (OUT / "empty-interior" / "preview").is_dir()}))'''
+        out = json.loads(run(code, self.ws).strip().split('\n')[-1])
+        self.assertEqual(out['spaces'], 0)
+        self.assertEqual(out['files'], ['skipped.json'])                       # the earlier try's plan and cuts are gone
+        self.assertEqual(out['mapped']['connectors'], 1)
+        self.assertEqual(out['building'], {'amenity': 'library', 'building': 'civic'})   # tags only: no name
+        self.assertTrue(out['preview'])
+
     def test_an_island_platform_opens_onto_its_trackways(self):
         """An island platform mapped as two halves, a heavy-metro track on each side and a stair from the street: the
         platform's edges are open (no wall within the trackbed), each trackbed ends in a tunnel mouth at both ends,

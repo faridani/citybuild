@@ -1028,7 +1028,12 @@ def main():
         it.beams = False
         hall.prepare(it); hall.entries(it); hall.build(it); it.fittings()
     else:
-        it.levels(); it.spaces(); it.tracks(); it.connectors(); it.build_connectors(); it.landings(); it.build_lifts()
+        it.levels(); it.spaces()
+        if not it.space:
+            import package
+            package.skip(it, pid, a.osm, tags, path, data)    # nothing to build from the map: say so, and stop
+            return
+        it.tracks(); it.connectors(); it.build_connectors(); it.landings(); it.build_lifts()
         it.find_entries(); it.street_entries(); it.build_levels(); it.fittings()
     import package
     package.write(it, pid, a.osm, tags, path, t0)
