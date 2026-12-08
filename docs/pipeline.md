@@ -28,7 +28,9 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    boundary and bridge corridors; every feature normalised into local metres and partitioned into 500 m tiles with a 100 m halo
    (`data/Tiles/<tile>.json.gz`, layers `roads`, `controls`, `buildings`, `parcels`, `landcover`, `trees`, `furniture`,
    `transit`, `osm_transit`, `stops`, `pois`, `landmarks`; an OSM footprint marked as under the ground, as no building
-   or as a gone one is left out, `engine/osm_rules.py` without its layer rule); building heights from OSM or the city's lidar survey; the
+   or as a gone one is left out, `engine/osm_rules.py` without its layer rule, and so is a configured bridge's own
+   structure inside its corridor, which is a model of its own: piers, pylons, tower legs, struts and portals that start
+   above the water, and the tower outlines those parts make up); building heights from OSM or the city's lidar survey; the
    style plan that gives every building one of 19 styles and a colour scheme no neighbour within 8 m repeats.
    `--checks` adds the data validation (elevation coverage, tile seams, spot heights, scope points) and the engineering
    audit of unsupported structures.
@@ -89,8 +91,9 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
 9. **render** (`a2_render.py`), **survey** (`f6_audit_render.py`), **overview** (`overview.py`): Cycles review images
    of a tile with its neighbours' far meshes (`a2_context.py`), street-level survey views every N metres, and plan-view
    maps. **quality** (`f6_lidar.py` against the generated tile, `quality.py`): every building's generated top against the
-   survey's top over the part of its roof clear of foliage (a crown over a roof is not its top; footprints mostly under
-   trees or outside the survey are counted apart, not compared), per tile and overall (`reports/quality.md`, `.json`,
+   survey's top over the part of its roof clear of foliage (a crown over a roof is not its top; footprints at least half
+   under foliage, whose clear cells still catch the canopy's edges, or outside the survey are counted apart, not
+   compared), per tile and overall (`reports/quality.md`, `.json`,
    `-map.png`), with the measured roof shapes, tree crowns, unmapped structures and footprints the survey does not see.
 10. **openbuild** (`openbuild/candidates.py`, `openbuild.py`, `lidarshape.py`, `wikidata.py`, `preview.py`,
    `validate.py`, `interest.py`): candidates are buildings with two or more mapped `building:part` shapes (with `--notable`

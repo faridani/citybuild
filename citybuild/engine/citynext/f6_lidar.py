@@ -17,8 +17,9 @@ mostly outside the survey is 'unsurveyed' and gets no measurements. For every ot
   foliage         share of its cells whose first returns mostly had more echoes (tree crowns over the roof)
   roof_top_m      95th percentile of the cells clear of foliage, when they are at least a quarter of the footprint
   model_top_m     the generated building's top (ridge of a pitched roof, else base_m + height_m), when there is one
-  top_error_m     model_top_m - roof_top_m: a crown over part of a roof is not the building's top; a footprint
-                  mostly under foliage has no clear top and is counted apart (under_trees)
+  top_error_m     model_top_m - roof_top_m, for footprints less than half under foliage: a crown over part of a roof
+                  is not the building's top, and where crowns cover most of it the cells between them still catch the
+                  canopy's edges, so a footprint mostly under foliage is not compared and is counted apart (under_trees)
 and fits a roof model (lidar_kit.fit_roof: flat, shed, gable, gambrel, hip, pyramid, mansard, or the measured surface
 when none fits; 'unknown' with fewer than 8 single-return roof cells); large footprints also get their levels (tiers).
 Across the tile it finds tree crowns and raised, level structures that no footprint covers. Writes a JSON report; with
@@ -170,14 +171,15 @@ def main():
         ground = float(np.median(dtm[i0:i1, j0:j1].ravel()[inside]))
         top = float(np.percentile(z, 95)); eave = float(np.percentile(z, 25))
         good = np.isfinite(zh) & (zh > ground + 2.0)
+        foliage = round(float((fv >= .5).mean()), 3) if len(fv) else 0.
         poly = max(getattr(inner, 'geoms', [inner]), key=lambda q: q.area)
         outline = max([q for q in getattr(g, 'geoms', [g]) if q.geom_type == 'Polygon'], key=lambda q: q.area)
         row.update({'lidar_ground_m': round(ground, 2), 'lidar_top_m': round(top, 2), 'lidar_eave_m': round(eave, 2),
                     'roof_top_m': round(clear_top, 2) if clear_top is not None else None,
-                    'top_error_m': round(model_top - clear_top, 2) if model_top is not None and clear_top is not None else None,
+                    'top_error_m': round(model_top - clear_top, 2) if model_top is not None and clear_top is not None and foliage < .5 else None,
                     'hard_cells': int(good.sum()), 'hard_fraction': round(float(good.sum()) / float(inside.sum()), 3),
                     'roof_m': round(float(np.median(zh[good])), 2) if good.sum() else None,
-                    'foliage': round(float((fv >= .5).mean()), 3) if len(fv) else 0.})
+                    'foliage': foliage})
         if good.sum() < 8:
             row['shape'] = 'unknown'
             rows.append(row)
@@ -228,7 +230,7 @@ def main():
                'trees': len(crowns), 'unmapped_structures': len(found), 'unmapped_structure_m2': round(sum(s['area_m2'] for s in found), 1),
                'not_seen': sum(1 for r in rows if r.get('lidar_top_m') is not None and r['lidar_top_m'] < r['lidar_ground_m'] + 1.5),
                'no_survey': shapes.get('unsurveyed', 0), 'survey_share': survey_share,
-               'under_trees': sum(1 for r in rows if r.get('lidar_top_m') is not None and r.get('roof_top_m') is None),
+               'under_trees': sum(1 for r in rows if r.get('lidar_top_m') is not None and (r.get('roof_top_m') is None or r.get('foliage', 0) >= .5)),
                'source': 'USGS 3DEP lidar point cloud (public domain), ' + ', '.join([c for c in COLLECTIONS if c in used] or ['no returns']),
                'depth': a.depth, 'nodes': len(receipts), 'seconds': round(time.time() - t0, 1)}
     if a.write_roofs:
