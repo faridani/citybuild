@@ -5,6 +5,7 @@ frame: its base (where it meets the ground) at the origin, metres, glTF X east, 
 interior's palette."""
 import hashlib
 import math
+import zlib
 
 import numpy as np
 
@@ -35,10 +36,18 @@ def row(asset, position, yaw_degrees, scale, tint=None):
     return out
 
 
-def tint(rng, value=(.86, 1.1), warmth=.07):
-    """A per-instance multiplier of the base colour: brighter or darker, a little warmer (yellower) or cooler."""
+def tint(rng, value=(.86, 1.1), warmth=.07, hue=0., key=None):
+    """A per-instance multiplier of the base colour: brighter or darker, a little warmer (yellower) or cooler. With
+    `hue`, also from yellow-green to blue-green: h in [-hue, hue], mostly near 0 (the sum of two uniform draws), takes
+    red times 1 + 0.35 h and blue times 1 - 0.6 h (1 - 0.96 h on the blue side), so that a mid green runs from about 80
+    to 140 degrees of hue. h comes from `key` (the instance's place) when given, so the plants' placing does not change
+    with it."""
     v, w = rng.uniform(*value), rng.uniform(-warmth, warmth)
-    return (v * (1 + w), v, v * (1 - .8 * w))
+    h = 0.
+    if hue:
+        g = np.random.default_rng(zlib.crc32(repr(key).encode())) if key is not None else rng
+        h = (g.uniform(0, 1) + g.uniform(0, 1) - 1.) * hue
+    return (v * (1 + w) * (1 + .35 * h), v, v * (1 - .8 * w) * (1 - (.6 if h >= 0 else .96) * h))
 
 
 def vertices(it, rows=None):
