@@ -52,6 +52,7 @@ PALETTE = {  # name: (kind, base_color_linear, roughness[, glow]); no texture co
     'luminaire': ('steel', [.55, .56, .57], .40), 'diffuser': ('light', [1.0, .95, .86], .50, 1.0),
     'column': ('steel', [.10, .09, .085], .30), 'coping': ('stone', [.50, .49, .46], .60), 'parapet': ('stone', [.46, .45, .42], .70),
     'stair': ('stone', [.42, .41, .39], .60), 'nosing': ('steel', [.12, .12, .11], .55), 'handrail': ('rubber', [.025, .025, .025], .55),
+    'handrail_metal': ('steel', [.58, .59, .60], .25),
     'steel': ('steel', [.45, .46, .47], .35), 'glass': ('glass', [.62, .66, .66], .05),
     'escalator': ('steel', [.60, .61, .62], .22), 'escalator_step': ('steel', [.20, .20, .20], .50), 'escalator_plate': ('steel', [.40, .40, .40], .45),
     'step_edge': ('tile', [.62, .48, .10], .55), 'comb': ('steel', [.48, .40, .12], .45),
@@ -441,11 +442,13 @@ class Interior:
                     self.visual.prism('comb', span(s0, s0 + E['comb'], half), z, z + .012, bottom=False)
             else:
                 for side in (-1, 1):
-                    o0, o1 = side * half, side * (half + .15)
+                    o0, o1 = side * (half - .02), side * (half + .15)          # over the treads' ends, so no face is shared
                     for m in (self.visual, self.lod1, self.coll):
                         fitout.side_solid(m, 'wall_tile', P, K, 0., run, o0, o1, lambda s: zb - .3, lambda s: zl(s) + RULES['guard_m'] - .05)
-                    fitout.side_solid(self.visual, 'coping', P, K, 0., run, side * (half - .02), side * (half + .17), lambda s: zl(s) + RULES['guard_m'] - .05, lambda s: zl(s) + RULES['guard_m'])
-                    fitout.handrail(self, P, K, s_top - F['handrail_extension_m'], s_bot + F['handrail_extension_m'], side * (half - .07), RULES['handrail_m'], brackets=side * half)
+                    fitout.side_solid(self.visual, 'coping', P, K, 0., run, side * (half - .04), side * (half + .17), lambda s: zl(s) + RULES['guard_m'] - .05, lambda s: zl(s) + RULES['guard_m'])
+                    # A stone stringer along the wall over the treads' stepped ends, as stairs have (no dark crevice).
+                    fitout.side_solid(self.visual, 'coping', P, K, 0., run, side * (half - .04), side * (half - .02), lambda s: zl(s) - .25, lambda s: zl(s) + .15)
+                    fitout.handrail(self, P, K, s_top - F['handrail_extension_m'], s_bot + F['handrail_extension_m'], side * (half - .09), RULES['handrail_m'], brackets=side * (half - .02))
                 if c['width'] >= 2.4:
                     fitout.handrail(self, P, K, s_top - F['handrail_extension_m'], s_bot + F['handrail_extension_m'], 0., RULES['handrail_m'])
                     for k in range(int((s_bot - s_top) / F['handrail_bracket_pitch_m']) + 1):
@@ -769,11 +772,23 @@ class Interior:
             line = b['geometry']
             if b['kind'] == 'wall':
                 g = strip(line, RULES['wall_m'])
-                z0 = z - (RULES['platform_above_rail_m'] + fitout.FIT['rail_height_m'] + fitout.FIT['plinth_m'][1] if self.trackbeds.get(q) else 0)
-                fitout.wall_layers(self, g, z0, z, zc)
+                on_platforms = bool(self.trackbeds.get(q))
+                z0 = z - (RULES['platform_above_rail_m'] + fitout.FIT['rail_height_m'] + fitout.FIT['plinth_m'][1] if on_platforms else 0)
+                fitout.wall_layers(self, g, z0, z, zc, track=on_platforms)
                 for m in (self.lod1, self.coll):
                     m.prism('wall_tile', g, z0, zc)
                 self.obstacles[q].append(g)
+                # A wall standing in a room (OSM's walls round escalator groups): a dark base at its foot and framed blank
+                # panels on its long faces, like the station's other walls.
+                self.visual.prism('wall_base', g.buffer(fitout.FIT['finish_proud_m'], join_style='mitre').difference(g), z, z + fitout.FIT['wall_base_m'], bottom=False)
+                pts = list(line.coords)
+                for a, b2 in zip(pts[:-1], pts[1:]):
+                    if LineString([a, b2]).length < 4:
+                        continue
+                    u = unit(a, b2); w = np.array([-u[1], u[0]])
+                    for side in (-1, 1):
+                        off = w * side * (RULES['wall_m'] / 2)
+                        fitout.wall_panels(self, LineString([np.asarray(a[:2]) + off, np.asarray(b2[:2]) + off]), w * side, z, margin=1.)
             elif b['kind'] == 'fare_gates':
                 n = max(1, int(line.length / RULES['fare_gate_pitch_m']))
                 for k in range(n + 1):

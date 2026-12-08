@@ -307,12 +307,13 @@ def newel_rail(it, P, K, s0, s1, off, height, radius):
     it.visual.sweep('handrail', [(*P(s, off), z) for s, z in path], ESC_RAIL)
 
 
-def handrail(it, P, K, s0, s1, off, height, profile=None, brackets=None):
+def handrail(it, P, K, s0, s1, off, height, profile=None, brackets=None, mat='handrail_metal'):
     """A handrail along the line at `height` over it between stations s0 and s1 (extended level past each end), on
-    brackets to the side every 1.5 m (brackets = offset of the wall it is fixed to) (lod0)."""
+    brackets to the side every 1.5 m (brackets = offset of the wall it is fixed to) (lod0). Stairs' rails are brushed
+    stainless; black rubber is for escalators (newel_rail)."""
     pts = sorted({s0, s1} | {k[0] for k in K if s0 < k[0] < s1})
     path = [(*P(s, off), line_z(K, min(max(s, K[0][0]), K[-1][0])) + height) for s in pts]
-    it.visual.sweep('handrail', path, profile or ring(.021, 8), round_=profile is None)
+    it.visual.sweep(mat, path, profile or ring(.021, 8), round_=profile is None)
     if brackets is not None:
         span = pts[-1] - pts[0]
         for k in range(int(span / FIT['handrail_bracket_pitch_m']) + 1):

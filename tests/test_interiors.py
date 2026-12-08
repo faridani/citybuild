@@ -103,7 +103,7 @@ print(json.dumps({"reach": v["reachable_spaces"], "not_joined": v["connectors_no
         self.assertEqual((out['beds'], out['mouths']), (2, 4))
         self.assertEqual(out['column_y'], [4.5])                      # one row on the island's centre line
         self.assertGreaterEqual(out['columns'], 5)
-        for m in ('rail', 'third_rail', 'cover_board', 'tunnel', 'beam', 'column', 'diffuser', 'handrail', 'nosing', 'parapet', 'tactile', 'rubbing_strip'):
+        for m in ('rail', 'third_rail', 'cover_board', 'tunnel', 'beam', 'column', 'diffuser', 'handrail_metal', 'nosing', 'parapet', 'tactile', 'rubbing_strip'):
             self.assertIn(m, out['materials'])
         # The ground opens over the stair's open run only (its top at x = 70; its foot at 52 lies under the street).
         self.assertGreater(out['street_cut'][0], 60.)
