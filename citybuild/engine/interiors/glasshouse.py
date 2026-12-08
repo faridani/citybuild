@@ -9,11 +9,12 @@ package):
 - tiled walks with a dark centre band and inlays: along the axis, round the rotunda's central bed, out to the door and
   down the pavilions;
 - beds raised behind timber kerbs; in the aquatic gallery two ponds with stone coping and an iron rail by the walk;
-- planting by gallery (lowland tropics, highland tropics, aquatic plants, potted plants) as leaf meshes (plants.py),
-  kept under the glass and clear of the shell's columns, which carry climbers; tall palms and figs from the street
-  library under the dome;
-- staging with pots, urns, benches and lamps.
-lod1 keeps the planting, simplified, for views through the glass from afar."""
+- planting by gallery (lowland tropics, highland tropics, aquatic plants, potted plants): each kind built once per
+  variant as a package asset of leaf meshes (plants.py) and placed by instances (turned, scaled, tinted), each kept
+  under the glass and inside the walls over every vertex and clear of the shell's columns, which carry climbers; tall
+  palms and figs from the street library under the dome;
+- staging with pots, urns and benches; lamps hung from the columns and the glazing bars.
+The plants' own lod1 meshes and draw distances keep the planting in views through the glass from afar."""
 import gzip
 import hashlib
 import json
@@ -28,6 +29,7 @@ from shapely.geometry import LineString, Point, Polygon, box, mapping, shape
 from shapely.ops import unary_union, nearest_points
 
 import fitout
+import instancing
 import plants
 from mesh import Mesh, polygons, strip, unit
 
@@ -42,8 +44,9 @@ GLASS = {
     'pond_m': {'water_below_floor': .08, 'depth': 1.0, 'coping': [.32, .26], 'ratio': [1.7, 2.3, 3.0, 4.0], 'loop': 1.6},
     'rail_m': {'height': .9, 'post_pitch': 1.2, 'near_walk': 1.4},
     'plant_clear_m': .5,                      # plants keep this far under the glass
+    'walk_clear_m': [2.2, .3],                # and off the walks up to this height, but for this much at their edges
     'staging_m': {'depth': .85, 'tiers': [.72, 1.12], 'pot_pitch': .46},
-    'lamp_m': {'pitch': 9.0, 'post': 2.7},
+    'lamp_m': {'pitch': 9.0, 'mount': 3.2, 'arm': .35, 'max': 12},
     'door_m': [1.8, 2.6],
     'themes': {'rotunda': 'lowland', 'apse': 'lowland', 'west-wing': 'highland', 'west-pavilion': 'potted',
                'east-wing': 'aquatic', 'east-pavilion': 'aquatic', 'porch': 'porch'},
@@ -594,107 +597,140 @@ def envelope(it, x, y):
 KINDS = {  # kind: (clear radius m, height range m, trunk)
     'palm': (1.8, (4.5, 9.), True), 'banana': (1.1, (2.6, 4.2), True), 'tree_fern': (1.2, (2.2, 4.0), True), 'cycad': (1.1, (1.2, 2.4), True),
     'elephant_ear': (.9, (1.5, 2.7), False), 'shrub': (.85, (1.5, 2.9), False), 'fern': (.7, (.8, 1.3), False), 'rosette': (.45, (.4, .8), False),
-    'orchid': (.3, (.3, .5), False), 'papyrus': (.45, (1.2, 2.0), False), 'pitcher': (.3, (.4, .6), False), 'groundcover': (.5, (.2, .35), False),
+    'orchid': (.3, (.3, .5), False), 'papyrus': (.45, (1.2, 2.0), False), 'pitcher': (.3, (.4, .6), False), 'groundcover': (.4, (.15, .3), False),
 }
-MIX = {  # theme: [(kind, plants per m2 of bed)]
-    'lowland': [('palm', .012), ('banana', .05), ('cycad', .012), ('elephant_ear', .14), ('shrub', .12), ('fern', .08), ('rosette', .08), ('orchid', .04), ('groundcover', .15)],
-    'highland': [('tree_fern', .08), ('shrub', .08), ('elephant_ear', .05), ('fern', .16), ('rosette', .1), ('orchid', .1), ('groundcover', .15)],
-    'aquatic': [('papyrus', .08), ('elephant_ear', .14), ('shrub', .07), ('pitcher', .08), ('fern', .08), ('rosette', .04), ('groundcover', .15)],
-    'potted': [('cycad', .015), ('shrub', .08), ('fern', .08), ('rosette', .08), ('orchid', .05), ('groundcover', .12)],
-    'porch': [('shrub', .06), ('fern', .06), ('rosette', .06), ('groundcover', .12)],
+CANOPY = ('palm', 'banana', 'tree_fern', 'cycad')            # the understorey grows under these, clear of their trunks
+ASSETS = {  # kind: (height built m, variants, draw distance m, lod1 beyond m)
+    'palm': (6.5, 3, 250, 40), 'banana': (3.4, 3, 200, 30), 'tree_fern': (3.2, 3, 200, 30), 'cycad': (1.8, 2, 120, 20),
+    'elephant_ear': (2.1, 3, 120, 20), 'shrub': (2.2, 4, 120, 20), 'fern': (1.05, 3, 60, 12), 'rosette': (.6, 3, 40, 10),
+    'orchid': (.42, 3, 30, 8), 'papyrus': (1.6, 2, 80, 15), 'pitcher': (.5, 2, 30, 8), 'groundcover': (.25, 4, 30, 8),
+}
+NOTES = {'palm': 'feather palm: ringed trunk, pinnate fronds', 'banana': 'banana: pseudostem, paddle leaves with torn margins',
+         'tree_fern': 'tree fern: slender trunk, arching fronds', 'cycad': 'cycad: stout trunk, a vase of stiff fronds',
+         'elephant_ear': 'elephant ear (Alocasia, Colocasia): heart leaves on long stalks', 'shrub': 'leafy shrub: leaning stems, oval or lance leaves',
+         'fern': 'ground fern: arching fronds from a crown', 'rosette': 'bromeliad rosette: toothed strap leaves, some with a flower spike',
+         'orchid': 'orchid: strap leaves and a spray of flowers', 'papyrus': 'papyrus: thin stems with sprays of thread leaves',
+         'pitcher': 'pitcher plants: hooded trumpets', 'groundcover': 'groundcover: a low clump of small oval leaves'}
+MIX = {  # theme: [(kind, plants per m2 of bed)]: canopy first, then the understorey
+    'lowland': [('palm', .012), ('banana', .06), ('cycad', .012), ('elephant_ear', .18), ('shrub', .16), ('fern', .2), ('rosette', .14), ('orchid', .07), ('groundcover', .45)],
+    'highland': [('tree_fern', .09), ('shrub', .1), ('elephant_ear', .07), ('fern', .26), ('rosette', .14), ('orchid', .14), ('groundcover', .4)],
+    'aquatic': [('papyrus', .1), ('elephant_ear', .16), ('shrub', .09), ('pitcher', .1), ('fern', .14), ('rosette', .06), ('groundcover', .35)],
+    'potted': [('cycad', .015), ('shrub', .1), ('fern', .12), ('rosette', .1), ('orchid', .07), ('groundcover', .3)],
+    'porch': [('shrub', .08), ('fern', .14), ('rosette', .1), ('groundcover', .5)],
 }
 
 
-def merge(dst, src):
-    """Adds a mesh's triangles to another's."""
-    for mat, (v, n, t) in src.parts.items():
-        for vv, nn in zip(v, n):
-            k = len(vv)
-            dst.parts[mat][0].append(vv)
-            dst.parts[mat][1].append(nn)
-            dst.parts[mat][2].append(dst.count[mat] + np.arange(k).reshape(-1, 3))
-            dst.count[mat] += k
+def asset_id(kind, v):
+    return f"plant-{kind.replace('_', '-')}-{v}"
 
 
-def overreach(it, m, clear=.2):
-    """How far a built plant reaches past the glass: the most any vertex stands over the glass above it less `clear`,
-    and whether any lies outside the outline (through a wall)."""
-    vs = [np.concatenate(v) for v, n, t in m.parts.values() if v]
-    if not vs:
+def plant_assets(it):
+    """Every plant kind built once per variant (plants.py) at its height built, as package assets: lod0 at full detail,
+    lod1 with six leaves in ten, each a simpler blade (leaflets single triangles)."""
+    it.assets = getattr(it, 'assets', {})
+    for kind, (h, n, far, near) in ASSETS.items():
+        for v in range(n):
+            seed = zlib.crc32(asset_id(kind, v).encode())
+            lod0, lod1 = Mesh(), Mesh()
+            res = build_plant(kind, lod0, np.random.default_rng(seed), (0., 0., 0.), 1., h)
+            build_plant(kind, lod1, np.random.default_rng(seed), (0., 0., 0.), .6, h)
+            it.assets[asset_id(kind, v)] = instancing.Asset(asset_id(kind, v), kind, lod0, lod1, far, near, NOTES[kind], trunk_m=res[1])
+
+
+def overreach(it, V, clear=.2, floor=None):
+    """How far vertices reach past the glass: the most any stands over the glass above it less `clear`; and whether
+    any lies outside the outline (through a wall) or over a walk lower than 2.2 m over `floor` (more than 0.3 m in from
+    the walk's edge: visitors walk upright under the planting)."""
+    if not len(V):
         return 0., False
-    V = np.concatenate(vs)
     ceil = at(it.R, V[:, 0], V[:, 1], 'ceil')
     over = np.where(np.isfinite(ceil), V[:, 2] - (ceil - clear), 0.)
     out = ~shapely.contains_xy(it.inner_outline, V[:, 0], V[:, 1])
+    walk = getattr(it, 'walk_clear', None)
+    if floor is not None and walk is not None and not walk.is_empty:
+        low = V[:, 2] < floor + GLASS['walk_clear_m'][0]
+        out |= low & shapely.contains_xy(walk, V[:, 0], V[:, 1])
     return float(over.max()), bool(out.any())
 
 
-def grow(it, kind, rng, p, z, room, detail_meshes):
-    """One plant of a kind at p (on soil at z), sized to the room under the glass; built in lod0 and, simplified, lod1.
-    Built first on its own: where it reaches past the glass over any of its leaves (0.2 m clear) or out through a wall,
-    it is made smaller, up to four times, else left out. Returns its height and trunk radius, or None."""
+def grow(it, kind, rng, p, z, room):
+    """One plant of a kind at p (on soil at z): one of the kind's assets, turned at random and scaled to a height drawn
+    from the kind's range under the glass, with a tint. Where it would reach past the glass over any vertex (0.2 m
+    clear) or out through a wall, it is made smaller, up to four times, else left out. Returns its height and trunk
+    radius, or None. The walks stay clear to 2.2 m (overreach)."""
     lo, hi = KINDS[kind][1]
     top = room - GLASS['plant_clear_m']
     if top < lo:
         return None
     h = float(rng.uniform(lo, min(hi, top)))
-    base = (p[0], p[1], z)
-    seed = int(rng.integers(1 << 30))
+    a = it.assets[asset_id(kind, int(rng.integers(ASSETS[kind][1])))]
+    yaw = float(rng.uniform(0, 360))
     for attempt in range(5):
-        trial = Mesh()
-        res = build_plant(kind, trial, np.random.default_rng(seed), base, 1., h)
-        over, through = overreach(it, trial)
+        r = instancing.row(a, (p[0], p[1], z), yaw, h / a.height_m)      # checked as the row will carry it (rounded)
+        over, through = overreach(it, instancing.place(a.V, r['yaw_degrees_enu'], r['scale'][0], r['position_enu_m']), floor=zf(it, p))
         if over <= 0 and not through:
             break
         h *= .8 if through else max(.5, min(.85, 1 - (over + .1) / max(h, .1)))
         if h < lo or attempt == 4:
             return None
-    for m, detail in detail_meshes:
-        if detail >= 1.:
-            merge(m, trial)
-        elif h >= .8:                            # lod1 leaves out what is lower than 0.8 m
-            build_plant(kind, m, np.random.default_rng(seed), base, detail, h)
-    return res
+    it.instances.append({**r, 'tint': [round(float(v), 3) for v in instancing.tint(rng)]})
+    return h, a.trunk_m * h / a.height_m
+
+
+def put(it, kind, rng, p, h):
+    """A plant of a kind standing at p, about h tall (in a pot, in an urn), made smaller where it would reach through
+    the glass or a wall; None if it cannot stand there."""
+    a = it.assets[asset_id(kind, int(rng.integers(ASSETS[kind][1])))]
+    yaw = float(rng.uniform(0, 360))
+    for _ in range(4):
+        r = instancing.row(a, p, yaw, h / a.height_m)
+        over, through = overreach(it, instancing.place(a.V, r['yaw_degrees_enu'], r['scale'][0], r['position_enu_m']), floor=zf(it, p))
+        if over <= 0 and not through:
+            it.instances.append({**r, 'tint': [round(float(v), 3) for v in instancing.tint(rng)]})
+            return h
+        h *= .75
+    return None
 
 
 def build_plant(kind, m, r, base, detail, h):
     """Builds one plant of a kind and height into a mesh (plants.py)."""
     seed = int(r.integers(1 << 30))
     r = np.random.default_rng(seed)
-    if True:
-        if kind == 'palm':
-            return plants.palm(m, r, base, detail, h - .7)
-        if kind == 'banana':
-            return plants.banana(m, r, base, detail, h - .3)
-        if kind == 'tree_fern':
-            return plants.tree_fern(m, r, base, detail, h - .6)
-        if kind == 'cycad':
-            return plants.cycad(m, r, base, detail, h / 2.)
-        if kind == 'elephant_ear':
-            return plants.elephant_ear(m, r, base, detail, h / 1.6)
-        if kind == 'fern':
-            return plants.fern(m, r, base, detail, h / .45)
-        if kind == 'rosette':
-            return plants.rosette(m, r, base, detail, h / .5, mats=(('leaf_mid', 'leaf_dark'), ('leaf_red', 'leaf_dark'), ('leaf_light', 'leaf_mid'))[seed % 3],
-                                  flower=('flower_red', 'flower_pink', None)[seed % 3])
-        if kind == 'orchid':
-            return plants.orchid(m, r, base, detail, ('flower_white', 'flower_pink', 'flower_yellow')[seed % 3])
-        if kind == 'papyrus':
-            return plants.papyrus(m, r, base, detail, h)
-        if kind == 'shrub':
-            return plants.shrub(m, r, base, detail, h)
-        if kind == 'pitcher':
-            return plants.pitcher(m, r, base, detail)
-        return plants.groundcover(m, r, base, detail, h / .12)
+    if kind == 'palm':
+        return plants.palm(m, r, base, detail, h - .7)
+    if kind == 'banana':
+        return plants.banana(m, r, base, detail, h - .3)
+    if kind == 'tree_fern':
+        return plants.tree_fern(m, r, base, detail, h - .6)
+    if kind == 'cycad':
+        return plants.cycad(m, r, base, detail, h / 2.)
+    if kind == 'elephant_ear':
+        return plants.elephant_ear(m, r, base, detail, h / 1.6)
+    if kind == 'fern':
+        return plants.fern(m, r, base, detail, h / .45)
+    if kind == 'rosette':
+        return plants.rosette(m, r, base, detail, h / .5, mats=(('leaf_mid', 'leaf_dark'), ('leaf_red', 'leaf_dark'), ('leaf_light', 'leaf_mid'))[seed % 3],
+                              flower=('flower_red', 'flower_pink', None)[seed % 3])
+    if kind == 'orchid':
+        return plants.orchid(m, r, base, detail, ('flower_white', 'flower_pink', 'flower_yellow')[seed % 3])
+    if kind == 'papyrus':
+        return plants.papyrus(m, r, base, detail, h)
+    if kind == 'shrub':
+        return plants.shrub(m, r, base, detail, h)
+    if kind == 'pitcher':
+        return plants.pitcher(m, r, base, detail)
+    return plants.groundcover(m, r, base, detail, h / .25)
 
 
 def planting(it, bed_map, pond_list):
-    """Each gallery's beds planted by its mix, biggest first: points drawn at random in the beds, kept clear of the
-    plants placed (by their radius) and of the walks (trunks 0.25 m inside the kerb), each sized to the glass over it;
-    the shell's columns carry climbers; under the dome, palms and figs of the street library. Trunks in collision."""
+    """Each gallery's beds planted by its mix, canopy first: points drawn at random in the beds, kept clear of the
+    plants placed (by their radius; the understorey grows under palms, bananas, tree ferns and cycads, clear of their
+    trunks) and of the walks (trunks 0.25 m inside the kerb), each sized to the glass over it; the shell's columns
+    carry climbers; under the dome, palms and figs of the street library. Plants are package instances; their trunks
+    are in collision."""
     counts = {}
     meshes = ((it.visual, 1.), (it.lod1, .2))
-    placed = []                                   # (x, y, radius)
+    placed = []                                   # (x, y, radius, trunk radius, canopy)
     # Street-library trees under the dome, round the central bed.
     if it.rotunda is not None:
         c = it.rotunda['centre']
@@ -710,11 +746,11 @@ def planting(it, bed_map, pond_list):
             scale = round(min(1.3, room / nominal), 2)
             if scale < .6:
                 continue
-            it.instances.append({'asset': asset, 'position_enu_m': [round(q[0], 3), round(q[1], 3), round(z, 3)],
+            it.instances.append({'library': 'street', 'asset': asset, 'position_enu_m': [round(q[0], 3), round(q[1], 3), round(z, 3)],
                                  'yaw_degrees_enu': round(float(zlib.crc32(asset.encode()) % 360), 1), 'scale': [scale] * 3})
             it.obstacles[0.].append(Point(q).buffer(.45))
             it.coll.prism('trunk_palm', Point(q).buffer(.35, 2), z, z + 3.)
-            placed.append((q[0], q[1], 2.2))
+            placed.append((q[0], q[1], 2.2, .45, 1.))
             counts[asset] = counts.get(asset, 0) + 1
         # Climbers on the columns.
         for k, post in enumerate(it.posts):
@@ -729,14 +765,14 @@ def planting(it, bed_map, pond_list):
         rng = np.random.default_rng(zlib.crc32(f'margin{k}'.encode()))
         ring = p['shape'].buffer(GLASS['pond_m']['coping'][0] + .5).exterior
         soil = bed_map.get(p['gallery']['id'], Polygon())
-        for t in np.arange(0, ring.length, 1.3):
+        for t in np.arange(0, ring.length, 1.1):
             q = np.asarray(ring.interpolate(t + rng.uniform(-.3, .3)).coords[0])
             if not soil.buffer(-.15).contains(Point(q)):
                 continue
             kind = ('papyrus', 'pitcher', 'elephant_ear')[int(rng.integers(3))]
-            res = grow(it, kind, rng, q, zf(it, q) + GLASS['kerb_m'][1], envelope(it, *q), meshes)
+            res = grow(it, kind, rng, q, zf(it, q) + GLASS['kerb_m'][1], envelope(it, *q))
             if res:
-                placed.append((q[0], q[1], KINDS[kind][0] * .8))
+                placed.append((q[0], q[1], KINDS[kind][0] * .8, res[1], 0.))
                 counts[kind] = counts.get(kind, 0) + 1
     for s in it.space:
         soil = bed_map.get(s['id'], Polygon())
@@ -746,6 +782,7 @@ def planting(it, bed_map, pond_list):
         z = s['floor_m'] + GLASS['kerb_m'][1]
         for kind, density in MIX[s['theme']]:
             r, (lo, hi), trunk = KINDS[kind]
+            under = kind not in CANOPY
             inner = soil.buffer(-(.25 if trunk else .08))
             if inner.is_empty:
                 continue
@@ -760,13 +797,15 @@ def planting(it, bed_map, pond_list):
                     continue
                 if placed:
                     P = np.asarray(placed)
-                    if (np.hypot(P[:, 0] - q[0], P[:, 1] - q[1]) < (P[:, 2] + r) * .6).any():
+                    d = np.hypot(P[:, 0] - q[0], P[:, 1] - q[1])
+                    clash = np.where(P[:, 4] > 0, d < P[:, 3] + r * .5, d < (P[:, 2] + r) * .55) if under else d < (P[:, 2] + r) * .6
+                    if clash.any():
                         continue
-                res = grow(it, kind, rng, q, z, envelope(it, *q), meshes)
+                res = grow(it, kind, rng, q, z, envelope(it, *q))
                 if res is None:
                     continue
                 height, tr = res
-                placed.append((q[0], q[1], r))
+                placed.append((q[0], q[1], r, tr, 0. if under else 1.))
                 got += 1
                 if tr > 0:
                     it.obstacles[0.].append(Point(q).buffer(tr + .05, 2))
@@ -805,15 +844,7 @@ def staging(it, bed_map):
                     top = plants.pot(it.visual, rng, (q[0], q[1], z + dz), .14, .22)
                     plants.pot(it.lod1, rng, (q[0], q[1], z + dz), .14, .22)
                     kind = ('fern', 'rosette', 'orchid')[int(rng.integers(3))]
-                    seed = int(rng.integers(1 << 30))
-                    for m, detail in ((it.visual, 1.), (it.lod1, .3)):
-                        r = np.random.default_rng(seed)
-                        if kind == 'fern':
-                            plants.fern(m, r, top, detail, .55)
-                        elif kind == 'rosette':
-                            plants.rosette(m, r, top, detail, .55, flower='flower_red' if seed % 2 else None)
-                        else:
-                            plants.orchid(m, r, top, detail)
+                    put(it, kind, rng, top, {'fern': .5, 'rosette': .42, 'orchid': .4}[kind])
             foot = fitout.rect(a + d * L / 2 + inward * (S['depth'] / 2 + .05), d, L - .3, S['depth'])
             it.coll.prism('staging', foot, z, z + S['tiers'][1])
             it.obstacles[0.].append(foot)
@@ -828,16 +859,14 @@ def staging(it, bed_map):
             z = zf(it, q)
             top = plants.urn(it.visual, (q[0], q[1], z), 1.1)
             plants.urn(it.lod1, (q[0], q[1], z), 1.1)
-            for m, detail in ((it.visual, 1.), (it.lod1, .35)):
-                plants.cycad(m, np.random.default_rng(77 + sgn), top, detail, .55)
+            put(it, 'cycad', np.random.default_rng(77 + sgn), top, 1.1)
             it.coll.prism('urn', Point(q).buffer(.3, 6), z, z + .75)
             it.obstacles[0.].append(Point(q).buffer(.35))
     return out
 
 
 def benches_and_lamps(it, paths, lines):
-    """Benches of the street library facing the beds round the rotunda's ring and in the wings; lamps along the axis
-    every 9 m and four round the ring: a slim iron post with a lantern (anchors for the game's lights)."""
+    """Benches of the street library facing the beds round the rotunda's ring and in the wings; then the lamps."""
     G = GLASS
     o, u, v = it.shell['frame']
     seats = []
@@ -858,37 +887,61 @@ def benches_and_lamps(it, paths, lines):
         if not it.zone.buffer(-.2).contains(foot) or any(foot.intersects(ob) for ob in it.obstacles[0.]) or n >= 8:
             continue
         z = zf(it, q) + (GLASS['kerb_m'][1] if not paths.contains(Point(q)) else 0.)
-        it.instances.append({'asset': 'bench', 'position_enu_m': [round(q[0], 3), round(q[1], 3), round(z, 3)], 'yaw_degrees_enu': round(math.degrees(yaw) - 90, 1)})
+        it.instances.append({'library': 'street', 'asset': 'bench', 'position_enu_m': [round(q[0], 3), round(q[1], 3), round(z, 3)],
+                             'yaw_degrees_enu': round(math.degrees(yaw) - 90, 1)})
         it.obstacles[0.].append(foot)
         n += 1
-    lamps = []
-    for line in lines:
-        L = line.length
-        for k, s in enumerate(np.arange(G['lamp_m']['pitch'] / 2, L, G['lamp_m']['pitch'])):
-            p = np.asarray(line.interpolate(s).coords[0])
-            d = unit(line.interpolate(max(0., s - .1)).coords[0], line.interpolate(min(L, s + .1)).coords[0])
-            w = np.array([-d[1], d[0]]) * (1 if k % 2 else -1)
-            lamps.append(p + w * (GLASS['paths_m']['axis'] / 2 + .3))
-    if it.rotunda is not None:
-        c = it.rotunda['centre']
-        for a in (0., math.pi / 2, math.pi, 3 * math.pi / 2):
-            lamps.append(np.asarray(c) + np.array([math.cos(a), math.sin(a)]) * (it.rotunda['ring_r'] + .3))
-    for k, q in enumerate(lamps):
-        if not it.zone.buffer(-.2).contains(Point(q)) or any(Point(q).distance(ob) < .3 for ob in it.obstacles[0.]):
-            continue
-        z = zf(it, q)
-        h = G['lamp_m']['post']
-        fitout.box3(it.visual, 'rail_iron', q, (1., 0.), .07, .07, z, z + .3)
-        fitout.box3(it.visual, 'rail_iron', q, (1., 0.), .045, .045, z + .3, z + h)
-        fitout.box3(it.visual, 'rail_iron', q, (1., 0.), .26, .26, z + h, z + h + .04)
-        fitout.box3(it.visual, 'lantern_glow', q, (1., 0.), .2, .2, z + h + .04, z + h + .34)
-        fitout.box3(it.visual, 'rail_iron', q, (1., 0.), .28, .28, z + h + .34, z + h + .38)
-        fitout.box3(it.lod1, 'rail_iron', q, (1., 0.), .06, .06, z, z + h + .38)
-        it.coll.prism('rail_iron', Point(q).buffer(.05, 4), z, z + h)
-        it.obstacles[0.].append(Point(q).buffer(.08))
-        it.lights.append({'id': f'rule-lamp-{k}', 'kind': 'lamp', 'space': gallery_at(it, q)['id'], 'at_enu_m': [round(q[0], 2), round(q[1], 2), round(z + h + .2, 2)],
-                          'direction': [0, 0, -1], 'intensity': 'low', 'colour_temperature_k': 2700})
+    lamps(it, lines)
     it.furniture_counts = {'benches': n, 'lamps': len(it.lights)}
+
+
+def lamps(it, lines):
+    """Lamps hung from the shell, none standing on the floor: four on the rotunda's columns (those nearest the four
+    quarters), each on a bracket out over the ring walk; and on the glazing bars beside the walks (10 m off at most),
+    every 9 m on alternate sides. An iron arm with a stay from the column or the bars, and a lantern hanging from its
+    end (anchors for the game's lights), 3.2 m over the floor or 0.6 m under the glass, whichever is lower."""
+    L_ = GLASS['lamp_m']
+    mounts = []                                   # (the support's face, the way into the room)
+    if it.rotunda is not None:
+        c = np.asarray(it.rotunda['centre'])
+        ring = [p for p in it.posts if Point(c).distance(p.centroid) < it.rotunda['ring_r'] + 1.]
+        for a in ((0., math.pi / 2, math.pi, 3 * math.pi / 2) if ring else ()):
+            want = c + np.array([math.cos(a), math.sin(a)]) * it.rotunda['ring_r']
+            post = min(ring, key=lambda p: Point(want).distance(p.centroid))
+            q = np.asarray(post.centroid.coords[0])
+            out = unit(c, q)
+            mounts.append((q + out * math.sqrt(post.area / math.pi), out))
+    wall = it.inner_outline.boundary
+    for line in lines:
+        for k, s in enumerate(np.arange(L_['pitch'] / 2, line.length, L_['pitch'])):
+            p = np.asarray(line.interpolate(s).coords[0])
+            d = unit(line.interpolate(max(0., s - .1)).coords[0], line.interpolate(min(line.length, s + .1)).coords[0])
+            for side in ((1, -1) if k % 2 else (-1, 1)):
+                w = np.array([-d[1], d[0]]) * side
+                hit = LineString([p, p + w * 10.]).intersection(wall)
+                pts = [np.asarray(g.coords[0]) for g in getattr(hit, 'geoms', [hit]) if not g.is_empty and g.geom_type == 'Point']
+                if pts:
+                    mounts.append((min(pts, key=lambda x: np.hypot(*(x - p))), -w))
+                    break
+    n = 0
+    for q, out in mounts:
+        tip = q + out * L_['arm']
+        if n >= L_['max'] or not it.zone.contains(Point(tip)) or any(np.hypot(*(tip - np.asarray(l['at_enu_m'][:2]))) < 3. for l in it.lights):
+            continue
+        h = min(L_['mount'], envelope(it, *tip) - .6)
+        if h < 2.4:
+            continue
+        z = zf(it, tip) + h
+        fitout.box3(it.visual, 'rail_iron', (q + tip) / 2, out, L_['arm'], .04, z, z + .04)
+        it.visual.sweep('rail_iron', [(q[0], q[1], z - .3), (*(q + out * L_['arm'] * .6), z)], [(-.012, -.012), (.012, -.012), (.012, .012), (-.012, .012)])
+        fitout.box3(it.visual, 'rail_iron', tip, out, .03, .03, z - .12, z)
+        fitout.box3(it.visual, 'rail_iron', tip, out, .22, .22, z - .16, z - .12)
+        fitout.box3(it.visual, 'lantern_glow', tip, out, .16, .16, z - .44, z - .16)
+        fitout.box3(it.visual, 'rail_iron', tip, out, .18, .18, z - .48, z - .44)
+        fitout.box3(it.lod1, 'lantern_glow', tip, out, .16, .16, z - .44, z - .16)
+        it.lights.append({'id': f'rule-lamp-{n}', 'kind': 'lamp', 'space': gallery_at(it, tip)['id'], 'at_enu_m': [round(tip[0], 2), round(tip[1], 2), round(z - .3, 2)],
+                          'direction': [0, 0, -1], 'intensity': 'low', 'colour_temperature_k': 2700})
+        n += 1
 
 
 # ---------------------------------------------------------------------------------------------------------- build
@@ -898,6 +951,7 @@ def build(it):
         it.features.append({'type': 'Feature', 'geometry': mapping(s['geometry']), 'properties': {
             'feature': 'space', 'id': s['id'], 'level': 0., 'kind': s['kind'], 'gallery': s['theme'], 'floor_m': round(s['floor_m'], 2),
             'ceiling_m': round(s['ceiling_m'], 2), 'source': s['source']}})
+    plant_assets(it)
     paths, lines, rings = walks(it)
     pond_list = ponds(it)
     if pond_list:
@@ -909,9 +963,19 @@ def build(it):
         mids = [LineString(p['shape'].buffer(Pm['coping'][0] + .3 + w / 2).exterior.coords) for p in pond_list]
         cut = unary_union([p['shape'].buffer(Pm['coping'][0] + .3 + w / 2) for p in pond_list])
         lines = [q for l in lines for q in getattr(l.difference(cut), 'geoms', [l.difference(cut)]) if q.geom_type == 'LineString' and q.length > .5] + mids
+    it.walk_clear = paths.buffer(-GLASS['walk_clear_m'][1])
     staged = staging(it, {})
     bed_map = beds(it, paths.union(staged) if not staged.is_empty else paths, pond_list)
     surface_walks(it, paths, lines, rings)
     planting(it, bed_map, pond_list)
     benches_and_lamps(it, paths, lines)
     it.walks_area = paths.area
+    # The package instances checked again as a whole: no vertex over the glass above it, none through a wall.
+    V = instancing.vertices(it)
+    ceil = at(it.R, V[:, 0], V[:, 1], 'ceil') if len(V) else np.zeros(0)
+    fl = at(it.R, V[:, 0], V[:, 1], 'floor') if len(V) else np.zeros(0)
+    low = np.where(np.isfinite(fl), fl, it.z[0.]) + GLASS['walk_clear_m'][0]
+    it.instance_fit = {'package_instances': sum(1 for r in it.instances if r.get('library') == 'package'),
+                       'instance_vertices_over_glass': int((np.isfinite(ceil) & (V[:, 2] > ceil)).sum()) if len(V) else 0,
+                       'instance_vertices_through_walls': int((~shapely.contains_xy(it.inner_outline, V[:, 0], V[:, 1])).sum()) if len(V) else 0,
+                       'instance_vertices_over_walks_below_2_2_m': int((shapely.contains_xy(it.walk_clear, V[:, 0], V[:, 1]) & (V[:, 2] < low)).sum()) if len(V) else 0}

@@ -20,7 +20,8 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union, nearest_points
 
 import fitout
-from mesh import polygons, strip, unit
+import instancing
+from mesh import Mesh, polygons, strip, unit
 
 HALL = {
     'gallery_m': 7.0, 'slab_m': .4, 'gallery_depth_m': 3.0, 'shopfront_m': [.10, 5.80], 'pane_gap_m': .20, 'bay_m': 5.4,
@@ -544,6 +545,62 @@ ICO_F = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (
          (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)]
 
 
+def icosphere(subdiv=1):
+    """A unit sphere from an icosahedron, each face split into four `subdiv` times (80 faces at 1)."""
+    V, F = [tuple(v) for v in ICO_V], list(ICO_F)
+    for _ in range(subdiv):
+        mid, out = {}, []
+
+        def m(a, b):
+            k = (min(a, b), max(a, b))
+            if k not in mid:
+                q = np.add(V[a], V[b])
+                V.append(tuple(q / np.linalg.norm(q)))
+                mid[k] = len(V) - 1
+            return mid[k]
+        for a, b, c in F:
+            ab, bc, ca = m(a, b), m(b, c), m(c, a)
+            out += [(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)]
+        F = out
+    return np.asarray(V), F
+
+
+def produce_assets(it):
+    """Each kind of produce built twice as a package asset at its own size, resting on its base, drawn to 25 m: round
+    fruit an icosphere of 80 triangles, a little flattened and uneven; heads of lettuce and cabbage the same, more
+    uneven and squat; carrots, zucchini and eggplant lying along east, 8 sides and 5 bands (64 triangles). lod1 (beyond
+    8 m): an icosahedron (20) or 4 sides and 3 bands (16)."""
+    it.assets = getattr(it, 'assets', {})
+    for mat, shape_, size in PRODUCE:
+        for v in range(2):
+            aid = f"produce-{mat.replace('produce_', '')}-{shape_}-{v}"
+            rng = np.random.default_rng(zlib.crc32(aid.encode()))
+            flat = rng.uniform(.86, .95) if shape_ == 'round' else .8
+            bump = 1 + (.12 if shape_ == 'head' else .03) * rng.uniform(-1, 1, (42, 1))   # lod1's 12 corners are lod0's first 12
+            lods = []
+            for subdiv, (n, k) in ((1, (8, 5)), (0, (4, 3))):
+                m = Mesh()
+                if shape_ in ('round', 'head'):
+                    r = size / 2
+                    rz = r * flat
+                    V, F = icosphere(subdiv)
+                    radii = np.array([r, r, rz])
+                    P = V * bump[:len(V)] * radii + np.array([0., 0., rz])
+                    N = V / radii
+                    m.smooth(mat, [[P[a], P[b], P[c]] for a, b, c in F], [[N[a], N[b], N[c]] for a, b, c in F])
+                else:
+                    Lg = size
+                    r = Lg * (.13 if shape_ == 'carrot' else .16 if shape_ == 'zucchini' else .22)
+                    prof = {'carrot': lambda th: (r * math.sin(th) ** .6 * (.3 + .7 * th / math.pi), Lg / 2 * math.cos(th)),
+                            'zucchini': lambda th: (r * math.sin(th) ** .45, Lg / 2 * math.cos(th)),
+                            'eggplant': lambda th: (r * math.sin(th) ** .7 * (.55 + .45 * th / math.pi), Lg / 2 * math.cos(th))}[shape_]
+                    M = np.column_stack([[0., 1., 0.], [0., 0., 1.], [1., 0., 0.]])        # the body's axis along east, lying
+                    t, nn = item((0., 0., r), M, lambda th: tuple(q * (1 + .04 * v) for q in prof(th)), n, k)
+                    m.smooth(mat, t, nn)
+                lods.append(m)
+            it.assets[aid] = instancing.Asset(aid, 'produce', lods[0], lods[1], 25, 8, f'{shape_} produce, {mat}')
+
+
 def tumble(rng):
     """A random rotation (3 x 3), uniform over all turns."""
     q, r = np.linalg.qr(rng.normal(size=(3, 3)))
@@ -595,9 +652,9 @@ def item(c, M, radius, n, k, rng=None, bump=0.):
 
 def crate(it, p, d, z, seed):
     """A wooden produce crate (0.52 by 0.36 m, 0.2 m high) on a counter: its sides and a rim 2 cm thick, filled to
-    5 cm under the rim and heaped with single pieces of one kind of produce, each of its own size, place and turn
-    (props): round fruit in a layer and part of a second, or heads of lettuce or cabbage (icosahedra, 20 triangles
-    each, the heads uneven), or carrots, zucchini or eggplant laid in two rows (16 each); about 300 triangles a crate."""
+    5 cm under the rim and heaped with single pieces of one kind of produce, each a package instance of its own size,
+    place, turn and shade: round fruit in a layer and part of a second, or heads of lettuce or cabbage, or carrots,
+    zucchini or eggplant laid in two rows (produce_assets)."""
     L, W, H = HALL['front_m']['crate']
     w = np.array([-d[1], d[0]])
     p = np.asarray(p, float)
@@ -609,15 +666,13 @@ def crate(it, p, d, z, seed):
     Li, Wi = L - .04, W - .04
     zf = z + H - .05
     it.props.horizontal(mat, fitout.rect(p, d, Li, Wi), zf, True)
-    up = np.array([0., 0., 1.])
-    D3, W3 = np.array([*d, 0.]), np.array([*w, 0.])
-    tris, nrms, dtris, dnrms = [], [], [], []
+    heading = math.degrees(math.atan2(d[1], d[0]))
 
-    def at(a, b, h):
-        return np.array([*(p + d * a + w * b), h])
-
-    def turn(t):
-        return np.column_stack([D3 * math.cos(t) + W3 * math.sin(t), -D3 * math.sin(t) + W3 * math.cos(t), up])
+    def put(a, b, zbase, yaw, scale, kind):
+        aid = f"produce-{mat.replace('produce_', '')}-{kind}-{int(rng.integers(2))}"
+        deep = rng.random() < .35                                          # a deeper shade, as produce varies
+        it.instances.append(instancing.row(it.assets[aid], (*(p + d * a + w * b), zbase), yaw, scale,
+                                           instancing.tint(rng, (.7, .8) if deep else (.92, 1.08), .05)))
     if shape_ in ('round', 'head'):
         r = size / 2
         cols, rows = max(2, int(Li / size)), max(1, int(Wi / size))
@@ -625,22 +680,12 @@ def crate(it, p, d, z, seed):
         spots = [(-Li / 2 + (i + .5) * sx, -Wi / 2 + (j + .5) * sy, 0) for i in range(cols) for j in range(rows)]
         spots += [(-Li / 2 + (i + 1) * sx, -Wi / 2 + (j + 1) * sy, 1) for i in range(cols - 1) for j in range(rows - 1) if rng.random() < .45]
         for a, b, layer in spots:
-            s = r * rng.uniform(.88, 1.12)
-            a, b = a + rng.uniform(-.12, .12) * s, b + rng.uniform(-.12, .12) * s
-            if shape_ == 'round':
-                zr = s * rng.uniform(.86, .95)
-                t, nn = round_item(at(a, b, zf + zr * .8 + layer * s * 1.2), (s, s, zr), tumble(rng))
-            else:
-                zr = s * .8
-                t, nn = round_item(at(a, b, zf + zr * .75 + layer * s), (s, s, zr), turn(rng.uniform(0, 6.3)), rng, .12)
-            deep = rng.random() < .35                                      # a deeper shade, as produce varies
-            (dtris if deep else tris).extend(t); (dnrms if deep else nrms).extend(nn)
+            s = rng.uniform(.88, 1.12)
+            a, b = a + rng.uniform(-.12, .12) * r * s, b + rng.uniform(-.12, .12) * r * s
+            put(a, b, zf - .2 * r * s + layer * r * s * (1.2 if shape_ == 'round' else 1.), rng.uniform(0, 360), s, shape_)
     else:
         Lg = size
         r = Lg * (.13 if shape_ == 'carrot' else .16 if shape_ == 'zucchini' else .22)
-        prof = {'carrot': lambda th: (r * math.sin(th) ** .6 * (.3 + .7 * th / math.pi), Lg / 2 * math.cos(th)),
-                'zucchini': lambda th: (r * math.sin(th) ** .45, Lg / 2 * math.cos(th)),
-                'eggplant': lambda th: (r * math.sin(th) ** .7 * (.55 + .45 * th / math.pi), Lg / 2 * math.cos(th))}[shape_]
         across, along = max(2, int(Wi / (2.2 * r))), max(1, int(Li / (Lg * 1.02)))
         for layer in (0, 1):
             for i in range(along):
@@ -648,16 +693,8 @@ def crate(it, p, d, z, seed):
                     a = -Li / 2 + (i + .5) * Li / along + rng.uniform(-.04, .04)
                     b = -Wi / 2 + (j + .5 + layer * .5) * Wi / across
                     t0 = rng.uniform(-.18, .18) + (math.pi if rng.random() < .5 else 0.)
-                    ax = D3 * math.cos(t0) + W3 * math.sin(t0)
-                    side = np.cross(up, ax)
-                    M = np.column_stack([side, up, ax])
-                    sc = rng.uniform(.9, 1.1)
-                    t, nn = item(at(a, b, zf + r * .9 + layer * r * 1.5), M, lambda th, sc=sc: tuple(v * sc for v in prof(th)), 4, 3)
-                    deep = rng.random() < .35
-                    (dtris if deep else tris).extend(t); (dnrms if deep else nrms).extend(nn)
-    it.props.smooth(mat, tris, nrms)
-    if dtris:
-        it.props.smooth(mat + '_deep', dtris, dnrms)
+                    s = rng.uniform(.9, 1.1)
+                    put(a, b, zf - .1 * r * s + layer * r * 1.5, heading + math.degrees(t0), s, shape_)
 
 
 def fronts(it):
@@ -1306,7 +1343,8 @@ def lights(it):
 
 def build(it):
     """Floors (the nave's in mosaic), ceilings, the glass line, the fronts and the arcade, the nave above them, the
-    lights and the fittings."""
+    lights and the fittings; the produce as package assets."""
+    produce_assets(it)
     z0 = it.z[0.]
     for s in it.space:
         mat = {'nave': 'nave_floor', 'room': 'shop_floor'}.get(s['kind'], 'floor_terrazzo')

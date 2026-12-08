@@ -77,9 +77,6 @@ PALETTE = {  # name: (kind, base_color_linear, roughness[, glow]); no texture co
     'produce_green': ('plaster', [.14, .22, .05], .60), 'produce_red': ('plaster', [.32, .05, .03], .50),
     'produce_orange': ('plaster', [.52, .23, .04], .55), 'produce_yellow': ('plaster', [.55, .44, .10], .55),
     'produce_purple': ('plaster', [.09, .03, .07], .35), 'produce_leaf': ('plaster', [.28, .40, .11], .70),
-    'produce_green_deep': ('plaster', [.08, .14, .03], .60), 'produce_red_deep': ('plaster', [.19, .03, .02], .50),
-    'produce_orange_deep': ('plaster', [.42, .15, .03], .55), 'produce_yellow_deep': ('plaster', [.44, .32, .06], .55),
-    'produce_purple_deep': ('plaster', [.05, .02, .05], .35), 'produce_leaf_deep': ('plaster', [.18, .30, .07], .70),
     'goods': ('plaster', [.48, .42, .34], .80), 'goods_light': ('plaster', [.68, .64, .55], .80), 'goods_dark': ('glass', [.08, .10, .07], .25),
     # A glasshouse in a landmark's shell (glasshouse.py, plants.py).
     'path_tile': ('tile', [.46, .42, .36], .60), 'path_border': ('stone', [.58, .55, .48], .70), 'path_band': ('tile', [.14, .12, .10], .50),
@@ -972,7 +969,7 @@ class Interior:
                     continue
                 for asset, off in (('bench', 0.), ('litter_bin', 1.6)):
                     q = p + u * off
-                    self.instances.append({'asset': asset, 'position_enu_m': [round(q[0], 3), round(q[1], 3), round(s['floor_m'], 3)], 'yaw_degrees_enu': round(yaw, 2)})
+                    self.instances.append({'library': 'street', 'asset': asset, 'position_enu_m': [round(q[0], 3), round(q[1], 3), round(s['floor_m'], 3)], 'yaw_degrees_enu': round(yaw, 2)})
                     self.obstacles[s['level']].append(Point(q).buffer(.9 if asset == 'bench' else .3))
 
 
