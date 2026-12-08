@@ -298,9 +298,21 @@ def cmd_region_render(a):
     names = _chunks(ctx, a)
     exe = ctx.blender()
     out = ctx.ws / 'renders' / 'region'
+    library = ctx.path('street-library')
+    fix = ('build the street library (`citybuild kit`, then `citybuild streetlib --category trees`) or point '
+           'paths.street-library in citybuild.json at an existing one')
+    if not (library / 'catalogue.json').exists():
+        print(f'WARNING: no street library at {library}, so these renders will have no trees: {fix}.', flush=True)
     env = ctx.env(device=a.device, threads=a.threads, samples=a.samples)
-    ctx.step('region-render', blender(exe, REGIONAL / 'render.py', ctx.path('region'), ','.join(names), out, a.width, ctx.path('street-library')), env)
+    ctx.step('region-render', blender(exe, REGIONAL / 'render.py', ctx.path('region'), ','.join(names), out, a.width, library), env)
     print(f'Images: {out}')
+    if (out / 'render.json').exists():
+        r = json.loads((out / 'render.json').read_text())
+        print('  rendered: ' + ', '.join(r['views']))
+        if r['left_out']:
+            print('  left out (camera or target not on these chunks): ' + ', '.join(q['view'] for q in r['left_out']))
+        for w in r['trees_not_drawn']:
+            print(f'  WARNING: trees not drawn, {w}; {fix}.')
 
 
 def cmd_structure(a):

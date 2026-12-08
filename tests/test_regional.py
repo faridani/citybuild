@@ -141,6 +141,32 @@ class Regional(unittest.TestCase):
             self.assertLess(steep, .12)                # a 69 degree slope is granite (with streaks and shading)
             self.assertGreater(flat, .05)              # flat forest is not
 
+    def test_views_on_the_chunks_given(self):
+        """A render of Tahoe's chunks leaves Yosemite's views out and says what is off the chunks; every configured view
+        lies inside the region's bounds and has its own name."""
+        with tempfile.TemporaryDirectory() as d:
+            ws = self.workspace(d)
+            code = ('import sys,json;sys.path.insert(0,".");import views\n'
+                    'F=(37.7596,-122.4269,88020.,111000.)\n'
+                    'V=[{"name":"tunnel-view","from":[37.7155,-119.677],"to":[37.7459,-119.5332,1900]},'
+                    '{"name":"emerald-bay","from":[38.94674,-120.09811],"to":[38.9575,-120.095,1898]},'
+                    '{"name":"south-lake-tahoe","from":[38.94446,-119.9854],"to":[38.93,-120.07,2200]}]\n'
+                    'B=[(200000,128000,204000,132000),(204000,128000,208000,132000),(204000,132000,208000,136000)]\n'
+                    's,l=views.on_chunks(V,B,F);print(json.dumps([[v["name"] for v in s],l]))')
+            shown, left = json.loads(self.run_code(code, ws))
+            self.assertEqual(shown, ['emerald-bay'])
+            self.assertEqual(left, [['tunnel-view', 'camera and target not on the chunks given'],
+                                    ['south-lake-tahoe', 'camera not on the chunks given']])
+        cfg = json.loads((ENGINE.parent / 'cities' / 'tahoe-yosemite.json').read_text())
+        x0, y0, x1, y1 = cfg['world']['bounds_m']
+        names = [v['name'] for v in cfg['region']['views']]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue({'emerald-bay', 'tahoe-city-shore', 'south-lake-tahoe', 'heavenly-ridge'} <= set(names))
+        for v in cfg['region']['views']:
+            for lat, lon in (v['from'][:2], v['to'][:2]):
+                x, y = (lon + 122.4269) * 88020., (lat - 37.7596) * 111000.
+                self.assertTrue(x0 <= x < x1 and y0 <= y < y1, v['name'])
+
 
 if __name__ == '__main__':
     unittest.main()
