@@ -266,11 +266,34 @@ Each package records its results, and a package that fails is not installed.
 ```bash
 citybuild -w sf interior --osm way/160331904                                  # built: an interior with no shell (a station)
 citybuild -w sf interior --osm way/558731934 --host landmark:ferry-building --id ferry-building-interior   # built: fitted to a landmark's shell
+citybuild -w sf interior --osm way/775660875 --osm-extract norcal-latest.osm.pbf  # OpenStreetMap from a local extract
 citybuild -w sf interior --survey                                             # planned: indoor mapping per building
 ```
 
-`engine/interiors/` reads the building's outline and the indoor mapping within 120 m of it from Overpass, two
-requests in all, and writes `<workspace>/interiors/<id>/`. A second run gives byte-identical files.
+`engine/interiors/` reads the building's outline and the indoor mapping within 120 m of it, and writes
+`<workspace>/interiors/<id>/`. A second run gives byte-identical files.
+
+**Where OpenStreetMap comes from.** The public Overpass servers refuse or time out when a pipeline asks for one
+building after another, so an interior reads OpenStreetMap from local extracts where it can:
+- **From extracts** (Geofabrik `.osm.pbf`, ODbL): `sources.osm.extracts` in the workspace config (the same addresses
+  as region mode, downloaded once into `downloads/osm-extract` with receipts), or `--osm-extract FILE` for files at
+  hand.
+  - The first interior makes one pass with pyosmium (`pip install osmium`; `engine/interiors/osm_local.py`). It
+    writes every element the indoor query selects inside the workspace's bounds to
+    `downloads/interiors/osm-local/<tile>.json.gz`, per tile of the city's grid, in Overpass's own shape:
+    - nodes with their place;
+    - ways with their geometry;
+    - multipolygon relations with their rings, assembled by pyosmium.
+
+    An index names the extracts and each element's tiles.
+  - Each interior then takes its outline and the elements in its box from the tiles, without the network. It keeps
+    them as `downloads/interiors/osm/<key>.local.json` with a receipt naming the extracts, and the package's sources
+    say `via` which extract.
+  - Other extract files write the tiles again. The query's selection (`indoor.RULES`) is written once, for Overpass
+    and the extracts alike.
+- **From Overpass:** only with `--overpass`, or where a workspace has no extract. Overpass is asked briefly: three
+  tries, at most 20 s between them, and 120 s for each request. A pipeline is no longer held ten minutes by a refusal.
+  Answers already kept are read again, whichever way they came.
 
 ## Powell Street Station: the first package
 

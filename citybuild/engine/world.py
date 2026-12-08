@@ -241,9 +241,10 @@ def _overpass(url):
     return 'overpass' in urllib.parse.urlparse(url).netloc or url == CONFIG.get('sources', {}).get('osm', {}).get('overpass')
 
 
-def fetch(url, path, body=None, retries=5):
+def fetch(url, path, body=None, retries=5, wait_cap=None, timeout=300):
     """An atomic payload plus checksum receipt is the cache unit. No partial reuse; a changed cache is an error.
-    Requests to an Overpass server wait for a machine-wide slot (overpass_slot) and back off for minutes, not seconds."""
+    Requests to an Overpass server wait for a machine-wide slot (overpass_slot) and back off for minutes, not seconds;
+    wait_cap caps each wait between tries (seconds) and timeout each request."""
     global _last
     import contextlib
     path = Path(path)
@@ -262,7 +263,7 @@ def fetch(url, path, body=None, retries=5):
         try:
             req = urllib.request.Request(url, data=body, headers={'User-Agent': UA, 'Accept-Encoding': 'identity'})
             with overpass_slot() if busy else contextlib.nullcontext():
-                with urllib.request.urlopen(req, timeout=300) as response:
+                with urllib.request.urlopen(req, timeout=timeout) as response:
                     data = response.read()
                     headers = dict(response.headers)
             if path.suffix == '.json':
@@ -282,7 +283,8 @@ def fetch(url, path, body=None, retries=5):
             print(f'RETRY {attempt + 1}/{retries} {path.name}: {exc}', flush=True)
             if attempt + 1 == retries:
                 raise
-            time.sleep(min(300, 30 * 2 ** attempt) if busy else min(45, 3 * 2 ** attempt))
+            wait = min(300, 30 * 2 ** attempt) if busy else min(45, 3 * 2 ** attempt)
+            time.sleep(min(wait, wait_cap) if wait_cap is not None else wait)
 
 
 def query(url, params): return url + '?' + urllib.parse.urlencode(params)

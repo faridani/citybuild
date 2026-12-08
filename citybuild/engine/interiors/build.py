@@ -98,11 +98,15 @@ CEILING = lambda kind: RULES['ceiling_m'].get(kind, RULES['ceiling_m']['default'
 
 
 # ------------------------------------------------------------------------------------------------------------ inputs
-def outline_of(key):
-    """The building's outline (and its tags) from Overpass, cached with a receipt."""
+def outline_of(key, source=None):
+    """The building's outline (and its tags): from local extracts (source: osm_local.Source) or, without one, from
+    Overpass, asked briefly (indoor.BRIEF); either way cached with a receipt."""
+    if source is not None:
+        path, e = source.outline(key)
+        return indoor.geometry(e), e.get('tags', {})
     typ, num = key.split('/')
     path = DL / 'osm' / f'{typ}-{num}-outline.json'
-    fetch(indoor.OVERPASS, path, urllib.parse.urlencode({'data': f'[out:json][timeout:60];{typ}({num});out geom;'}).encode())
+    fetch(indoor.OVERPASS, path, urllib.parse.urlencode({'data': f'[out:json][timeout:60];{typ}({num});out geom;'}).encode(), **indoor.BRIEF)
     e = read_json(path)['elements'][0]
     return indoor.geometry(e), e.get('tags', {})
 
@@ -978,10 +982,17 @@ def main():
     ap.add_argument('--osm', required=True, help='the building, e.g. way/160331904')
     ap.add_argument('--host', default='none', help='none, landmark:<id> or tile-building:<id>')
     ap.add_argument('--id')
+    ap.add_argument('--osm-extract', nargs='+', default=[], metavar='FILE',
+                    help='read OpenStreetMap from these extracts (.osm.pbf) instead of Overpass (as sources.osm.extracts does)')
+    ap.add_argument('--overpass', action='store_true', help='ask Overpass even where the workspace has extracts (three tries, short waits)')
     a = ap.parse_args()
     t0 = time.time()
-    outline, tags = outline_of(a.osm)
-    path, elements = indoor.download(a.osm, outline)
+    import osm_local
+    source = None if a.overpass else osm_local.Source(a.osm_extract) if (a.osm_extract or osm_local.configured()) else None
+    if source is None and not a.overpass:
+        print('OSM: no extract (sources.osm.extracts or --osm-extract): asking Overpass briefly', flush=True)
+    outline, tags = outline_of(a.osm, source)
+    path, elements = indoor.download(a.osm, outline, source)
     data = indoor.parse(elements, outline)
     data['open'] = [{'osm': f"{e['type']}/{e['id']}", 'levels': indoor.levels(e.get('tags', {}).get('level')), 'geometry': indoor.geometry(e)}
                     for e in elements if e.get('tags', {}).get('highway') == 'pedestrian' and indoor.levels(e.get('tags', {}).get('level'))
@@ -991,6 +1002,7 @@ def main():
     host = {'kind': 'none'} if a.host == 'none' else {'kind': a.host.split(':')[0], 'id': a.host.split(':', 1)[1]}
     it = Interior(a.osm, outline, data, Ground(), host)
     it.rules, it.palette = RULES, PALETTE
+    it.osm_via = source.via() if source is not None else None
     if host['kind'] == 'landmark' and tags.get('building') in ('conservatory', 'greenhouse'):
         # A glasshouse fitted to a landmark's shell (glasshouse.py): the shell's package is read, never written.
         import glasshouse
