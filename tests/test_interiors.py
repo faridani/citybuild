@@ -110,6 +110,72 @@ print(json.dumps({"reach": v["reachable_spaces"], "not_joined": v["connectors_no
         self.assertAlmostEqual(out['street_cut'][2], 70.35, places=1)
         self.assertEqual(out['glow'], 1.0)
 
+    def test_a_hall_fitted_to_a_landmark_shell(self):
+        """An 80 x 40 m shell with a 3.3 m arcade (its glass line 3.3 m inside the facade) and a low hipped roof 16.1 m
+        up, a 6 m nave and three shops (one a cafe) mapped to the facade, doors on the facade line: the spaces are cut
+        to the glass line; the doors move onto it with host openings 0.1 m thick, and a rule door opens where the nave
+        meets it with no door near; a lantern runs down the nave's spine where the roof is at most 0.7 m under its top,
+        through a roof host opening; the nave rises to the lantern's curb and the shops are low; arches carry stalls and
+        a glazed front; everything is reachable and nothing stands outside the shell's reservation."""
+        shell = self.ws / 'landmarks' / 'test-hall'
+        shell.mkdir(parents=True)
+        box = lambda x0, y0, x1, y1: {'type': 'Polygon', 'coordinates': [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
+        (shell / 'landmark.json').write_text(json.dumps({'schema': 'landmark/1', 'reservation_footprint': box(-4, -4, 84, 44),
+                                                         'authored_dimensions': {'arcade_depth_m': 3.3, 'typical_arcade_bay_spacing_m': 5.4, 'main_eave_m': 13.5, 'arch_height_m': 5.9}}))
+        (shell / 'source-evidence.json').write_text(json.dumps({'footprint': box(0, 0, 80, 40), 'base_m': 2.0, 'dimensions': [{'main_roof_top_m': 16.1}]}))
+        code = f'''import sys;sys.path.insert(0,".")
+import json, numpy as np, shapely, build, hall, reach
+from pathlib import Path
+from shapely.geometry import box, Point
+S = lambda osm, kind, g, **t: {{"osm": osm, "levels": [0.], "geometry": g, "kind": kind, "tags": t}}
+D = lambda osm, x, y: {{"osm": osm, "levels": [0.], "geometry": Point(x, y), "tags": {{"door": "hinged"}}}}
+d = {{"spaces": [S("way/1", "corridor", box(0, 17, 80, 23)), S("way/2", "room", box(0, 0, 20, 17)), S("way/3", "room", box(20, 0, 40, 17), amenity="cafe"),
+                S("way/4", "room", box(0, 23, 30, 40))],
+     "openings": [D("node/5", 22, .3), D("node/6", .2, 20)], "barriers": [], "fittings": [], "tracks": [], "connectors": [], "open": []}}
+class H:
+    def __call__(self, x, y): return np.zeros(np.shape(x)) if np.ndim(x) else 0.
+host = {{"kind": "landmark", "id": "test-hall"}}
+it = build.Interior("way/9", box(0, 0, 80, 40), d, H(), host); it.rules, it.palette = {{**build.RULES, "hall": hall.HALL}}, build.PALETTE
+it.shell = hall.read_host(Path(r"{shell}"), host); it.beams = False
+hall.prepare(it); es = hall.entries(it); hall.build(it); it.fittings()
+v, area, pieces = reach.check(it, build.RULES["cat"])
+res = it.shell["reservation"].buffer(.01)
+V = np.concatenate([np.concatenate(vv) for vv, n, t in it.visual.parts.values() if vv])
+roof = [f["properties"] for f in it.cuts if f["properties"].get("host_part") == "roof"]
+rg = [shapely.geometry.shape(f["geometry"]) for f in it.cuts if f["properties"].get("host_part") == "roof"]
+print(json.dumps({{"reach": v["reachable_spaces"], "entries": sorted((round(e["at"][0], 1), round(e["at"][1], 1)) for e in es),
+                  "rule_doors": sum(1 for e in es if e["source"].startswith("rule")),
+                  "cuts": sorted({{(f["properties"]["kind"], f["properties"]["host_part"]) for f in it.cuts}}),
+                  "glass_line": sorted({{f["properties"]["wall_thickness_m"] for f in it.cuts if f["properties"]["host_part"] == "glass_line"}}),
+                  "roof": [r["roof_m"] for r in roof], "roof_bounds": [[round(x, 2) for x in g.bounds] for g in rg], "frame": [r["frame_m"] for r in roof],
+                  "bounds": [round(x, 2) for x in shapely.unary_union([s["geometry"] for s in it.space]).bounds],
+                  "ceilings": {{s["kind"]: round(s["ceiling_m"], 3) for s in it.space}}, "outside": int((~shapely.contains_xy(res, V[:, 0], V[:, 1])).sum()),
+                  "lights": sorted({{l["kind"] for l in it.lights}}), "trusses": it.truss_count,
+                  "materials": sorted(it.visual.parts), "props": sorted(it.props.parts)}}))'''
+        out = json.loads(run(code, self.ws).strip().split('\n')[-1])
+        self.assertEqual(out['reach'], '6/6')                                     # 4 mapped, 2 rule halls for the unmapped rest
+        self.assertEqual(out['bounds'], [3.3, 3.3, 76.7, 36.7])                       # cut to the glass line
+        self.assertIn([22.0, 3.3], out['entries'])                                   # the facade door, on the glass line
+        self.assertIn([3.3, 20.0], out['entries'])
+        self.assertEqual(out['rule_doors'], 1)                                        # the nave's east end
+        self.assertEqual(out['cuts'], [['host_opening', 'glass_line'], ['host_opening', 'roof']])
+        self.assertEqual(out['glass_line'], [.1])
+        self.assertEqual(out['frame'], [.3])
+        (x0, y0, x1, y1), = out['roof_bounds']
+        self.assertEqual((y0, y1), (17.5, 22.5))                                      # 5 m wide on the spine
+        self.assertTrue(12.2 <= x0 < 13. and 67. < x1 <= 67.8)                        # where the roof is at most 0.7 m under its top
+        lo, hi = out['roof'][0]
+        self.assertEqual(hi, 18.1)                                                    # 2 + 16.1
+        self.assertTrue(18.1 - .7 <= lo < hi)                                         # its hip near the ends
+        self.assertEqual(out['ceilings'], {'nave': 17.2, 'room': 8.635, 'hall': 8.635})    # the curb, 0.9 m under the top; 7.0 - 0.4
+        self.assertEqual(out['outside'], 0)
+        self.assertEqual(out['lights'], ['pendant', 'skylight'])
+        self.assertGreater(out['trusses'], 8)
+        for m in ('glass', 'frame_bronze', 'pier', 'fascia', 'skylight_glass', 'steel_dark', 'arcade', 'balustrade', 'cornice', 'gallery_floor', 'hall_plaster', 'hall_ceiling',
+                  'window_dark', 'floor_border', 'floor_inlay', 'timber', 'sign_blank'):
+            self.assertIn(m, out['materials'])
+        for m in ('counter_wood', 'crate', 'shelf', 'seat'):                          # a stall's counter and crates, shelving, cafe tables
+            self.assertIn(m, out['props'])
 
 if __name__ == '__main__':
     unittest.main()

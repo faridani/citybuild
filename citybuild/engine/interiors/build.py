@@ -64,6 +64,25 @@ PALETTE = {  # name: (kind, base_color_linear, roughness[, glow]); no texture co
     'sign_blank': ('plaster', [.80, .80, .78], .50), 'frame': ('steel', [.08, .08, .08], .40), 'screen': ('glass', [.02, .025, .03], .10),
     'machine': ('steel', [.30, .32, .34], .40), 'kiosk': ('wood', [.35, .30, .26], .60),
     'gate': ('steel', [.58, .59, .60], .25), 'gate_top': ('glass', [.03, .035, .04], .15),
+    # A hall in a landmark's shell (hall.py).
+    'nave_floor': ('terrazzo', [.42, .37, .30], .35), 'shop_floor': ('tile', [.30, .26, .21], .50), 'gallery_floor': ('wood', [.25, .17, .10], .55),
+    'fascia': ('stone', [.55, .52, .45], .85), 'pier': ('stone', [.55, .52, .45], .85), 'trim': ('stone', [.62, .59, .51], .80),
+    'frame_bronze': ('steel', [.10, .075, .05], .45), 'shop_base': ('stone', [.07, .065, .06], .50), 'shop_fascia': ('plaster', [.58, .55, .49], .80),
+    'steel_dark': ('steel', [.12, .13, .12], .45), 'skylight_glass': ('glass', [.80, .84, .84], .04),
+    'counter': ('wood', [.30, .20, .12], .55), 'counter_top': ('stone', [.50, .48, .44], .35), 'shelf': ('wood', [.32, .23, .15], .60),
+    'arcade': ('plaster', [.56, .49, .38], .80), 'cornice': ('stone', [.60, .55, .45], .75), 'balustrade': ('steel', [.06, .065, .06], .45),
+    'hall_plaster': ('plaster', [.58, .51, .40], .85), 'hall_ceiling': ('plaster', [.52, .46, .36], .85), 'stall_board': ('wood', [.04, .07, .05], .45),
+    'window_dark': ('plaster', [.025, .024, .022], .90), 'timber': ('wood', [.36, .22, .11], .55), 'seat': ('wood', [.28, .17, .09], .55),
+    'counter_wood': ('wood', [.42, .26, .13], .50), 'counter_wood_top': ('wood', [.30, .18, .09], .40), 'crate': ('wood', [.50, .38, .24], .75),
+    'produce_green': ('plaster', [.14, .22, .05], .60), 'produce_red': ('plaster', [.32, .05, .03], .50),
+    'produce_orange': ('plaster', [.52, .23, .04], .55), 'produce_yellow': ('plaster', [.55, .44, .10], .55),
+    'produce_purple': ('plaster', [.09, .03, .07], .35), 'produce_leaf': ('plaster', [.28, .40, .11], .70),
+    'produce_green_deep': ('plaster', [.08, .14, .03], .60), 'produce_red_deep': ('plaster', [.19, .03, .02], .50),
+    'produce_orange_deep': ('plaster', [.42, .15, .03], .55), 'produce_yellow_deep': ('plaster', [.44, .32, .06], .55),
+    'produce_purple_deep': ('plaster', [.05, .02, .05], .35), 'produce_leaf_deep': ('plaster', [.18, .30, .07], .70),
+    'goods': ('plaster', [.48, .42, .34], .80), 'goods_light': ('plaster', [.68, .64, .55], .80), 'goods_dark': ('glass', [.08, .10, .07], .25),
+    'floor_border': ('terrazzo', [.17, .15, .12], .35), 'floor_inlay': ('steel', [.30, .21, .09], .35),
+    'floor_accent': ('terrazzo', [.36, .19, .11], .35), 'floor_light': ('terrazzo', [.55, .50, .42], .35),
 }
 GLB_PALETTE = {k: tuple(v[1:]) for k, v in PALETTE.items()}
 CEILING = lambda kind: RULES['ceiling_m'].get(kind, RULES['ceiling_m']['default'])
@@ -835,7 +854,7 @@ class Interior:
             line = LineString([c + u * (L / 2 - 1) + w * off, c - u * (L / 2 - 1) + w * off]).intersection(s['geometry'].buffer(-.5))
             for part in getattr(line, 'geoms', [line]):
                 if part.geom_type == 'LineString' and part.length > 2:
-                    zl = fitout.luminaire(self, part, zc, beams_below=s['geometry'].area >= 15)
+                    zl = fitout.luminaire(self, part, zc, beams_below=getattr(self, 'beams', True) and s['geometry'].area >= 15)
                     (x0, y0), (x1, y1) = part.coords[0], part.coords[-1]
                     self.lights.append({'id': f"{s['id']}-line{k}", 'kind': 'ceiling_line', 'space': s['id'], 'from_enu_m': [round(x0, 2), round(y0, 2), round(zl, 2)],
                                         'to_enu_m': [round(x1, 2), round(y1, 2), round(zl, 2)], 'direction': [0, 0, -1], 'intensity': 'medium',
@@ -963,8 +982,20 @@ def main():
     host = {'kind': 'none'} if a.host == 'none' else {'kind': a.host.split(':')[0], 'id': a.host.split(':', 1)[1]}
     it = Interior(a.osm, outline, data, Ground(), host)
     it.rules, it.palette = RULES, PALETTE
-    it.levels(); it.spaces(); it.tracks(); it.connectors(); it.build_connectors(); it.landings(); it.build_lifts()
-    it.find_entries(); it.street_entries(); it.build_levels(); it.fittings()
+    if host['kind'] == 'landmark':
+        # Fitted to a landmark's shell (hall.py): the shell's package is read, never written.
+        import hall
+        from common import LANDMARKS
+        it.shell = hall.read_host(LANDMARKS / host['id'], host)
+        it.host = {'kind': 'landmark', 'id': host['id'], 'schema': it.shell['schema'], 'package_sha256': it.shell['sha256'],
+                   'fit': {'base_m': round(it.shell['base_m'], 3), 'arcade_m': it.shell['arcade_m'], 'bay_m': it.shell['bay_m'], 'eave_m': it.shell['eave_m'],
+                           'interior': 'the footprint less the arcade: the shell\'s glass line is the interior\'s own glazing; upper floors closed'}}
+        it.rules = {**RULES, 'hall': hall.HALL}
+        it.beams = False
+        hall.prepare(it); hall.entries(it); hall.build(it); it.fittings()
+    else:
+        it.levels(); it.spaces(); it.tracks(); it.connectors(); it.build_connectors(); it.landings(); it.build_lifts()
+        it.find_entries(); it.street_entries(); it.build_levels(); it.fittings()
     import package
     package.write(it, pid, a.osm, tags, path, t0)
 
