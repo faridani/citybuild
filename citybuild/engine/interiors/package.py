@@ -12,6 +12,7 @@ from shapely.geometry import Point, mapping, shape
 from shapely.ops import unary_union
 
 from common import CONFIG, DATA, OUT, rel, write_json
+import instancing
 import reach
 
 LOD = {'lod0_within_m': 60, 'lod1_within_m': 150}
@@ -121,6 +122,16 @@ def sheet(it, area, pieces, folder):
     return files
 
 
+def material(v):
+    """A palette entry for interior.json. Foliage also gives the colour of a leaf's underside, paler and greyer than its
+    upper side, and how much light passes through it (a two-sided material that lets a little light through)."""
+    out = {'kind': v[0], 'base_color_linear': v[1], 'roughness': v[2], **({'glow': v[3]} if len(v) > 3 else {})}
+    if v[0] == 'foliage':
+        luma = .2126 * v[1][0] + .7152 * v[1][1] + .0722 * v[1][2]
+        out.update(underside_color_linear=[round(min(1., (.7 * c + .3 * luma) * 1.3 + .01), 4) for c in v[1]], translucency=.25)
+    return out
+
+
 def write(it, pid, key, tags, osm_path, t0):
     folder = OUT / pid
     folder.mkdir(parents=True, exist_ok=True)
@@ -137,6 +148,7 @@ def write(it, pid, key, tags, osm_path, t0):
         tris = mesh.write(folder / name, pal, origin)
         files[name] = {'triangles': int(tris), 'bytes': (folder / name).stat().st_size, 'sha256': sha(folder / name)}
     (folder / 'instances.json.gz').write_bytes(gzip.compress(json.dumps(it.instances, separators=(',', ':')).encode(), 6, mtime=0))
+    asset_records, instanced = instancing.write(it, folder, pal, rel) if getattr(it, 'assets', None) else ([], {'lod0': 0, 'lod1': 0})
     write_json(folder / 'plan.geojson', {'type': 'FeatureCollection', 'coordinate_system': 'global ENU metres; not RFC7946 longitude/latitude',
                                          'features': it.features + [{'type': 'Feature', 'geometry': mapping(Point(e['outside'][:2])), 'properties': {
                                              'feature': 'entry', 'id': e['id'], 'kind': e['kind']}} for es in it.entry_points.values() for e in es]}, True)
@@ -146,14 +158,12 @@ def write(it, pid, key, tags, osm_path, t0):
     over = {k: v['triangles'] for k, v in files.items() if k in LIMITS and v['triangles'] > LIMITS[k]}
     validation.update({'budgets': {k: f"{files[k]['triangles']}/{v}" for k, v in LIMITS.items()}, 'over_budget': over,
                        'lettering': 'none (sign faces are blank)', 'ceiling_above_ground': exposure(it)})
+    validation.update(getattr(it, 'instance_fit', {}))
     if getattr(it, 'shell', None):
         res = it.shell['reservation'].buffer(.01)
         out = 0
-        for mesh in (it.visual, it.props):
-            for v, n, t in mesh.parts.values():
-                if v:
-                    V = np.concatenate(v)
-                    out += int((~shapely.contains_xy(res, V[:, 0], V[:, 1])).sum())
+        for V in [np.concatenate(v) for mesh in (it.visual, it.props) for v, n, t in mesh.parts.values() if v] + ([instancing.vertices(it)] if asset_records else []):
+            out += int((~shapely.contains_xy(res, V[:, 0], V[:, 1])).sum())
         validation['outside_host_vertices'] = out
     doc = {
         'schema': 'citybuild-interior/1', 'id': pid, 'name': tags.get('name'), 'osm': key, 'host': it.host, 'origin_enu_m': origin,
@@ -162,10 +172,14 @@ def write(it, pid, key, tags, osm_path, t0):
                     'source': it.level_sources.get(q)} for q in sorted(it.floor, reverse=True)],
         'street_m': round(it.z[0.], 2),
         'entries': entries_json(it), 'lights': it.lights,
-        'materials': {k: {'kind': v[0], 'base_color_linear': v[1], 'roughness': v[2], **({'glow': v[3]} if len(v) > 3 else {})} for k, v in it.palette.items()},
+        'materials': {k: material(v) for k, v in it.palette.items()},
         'rules': {k: v for k, v in it.rules.items() if k != 'cat'}, 'validation': validation, 'lod': LOD,
-        'instances': {'file': 'instances.json.gz', 'count': len(it.instances), 'assets': sorted({i['asset'] for i in it.instances}),
-                      'library': 'street library catalogue ids'},
+        'instances': {'file': 'instances.json.gz', 'count': len(it.instances),
+                      'street': {'count': sum(1 for i in it.instances if i.get('library', 'street') == 'street'),
+                                 'assets': sorted({i['asset'] for i in it.instances if i.get('library', 'street') == 'street'}), 'library': 'street library catalogue ids'},
+                      'package': {'count': sum(1 for i in it.instances if i.get('library') == 'package'), 'assets': len(asset_records),
+                                  'triangles_if_all_lod0': instanced['lod0'], 'triangles_if_all_lod1': instanced['lod1']}},
+        **({'assets': asset_records} if asset_records else {}),
         'sources': [{'what': 'indoor mapping: levels, rooms, corridors, platforms, walls, fare gates, stairs, escalators, lifts, entrances, tracks, fittings (no names used)',
                      'url': 'https://www.openstreetmap.org/', 'licence': 'ODbL 1.0', 'file': rel(osm_path), 'sha256': sha(osm_path)},
                     {'what': 'the street and open plaza heights', 'url': CONFIG.get('sources', {}).get('elevation', {}).get('service'),

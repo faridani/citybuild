@@ -179,15 +179,16 @@ print(json.dumps({{"reach": v["reachable_spaces"], "entries": sorted((round(e["a
     def test_a_glasshouse_fitted_to_a_landmark_shell(self):
         """A 70 x 18 m glasshouse shell (floor 10 m over the datum, glazed walls, gabled wings 3 to 5 m high, a centre
         14 m long under a roof 8 m up) whose lod0 the fit reads: the rotunda where the glass is 7 m or more up, wings and
-        end pavilions; walks, beds, two ponds in the east wing; planting under the glass, also in lod1; the door with a
-        host opening; everything reachable, nothing outside the reservation."""
+        end pavilions; walks, beds, two ponds in the east wing; planting as package instances under the glass and inside
+        the walls over every vertex, each kind with a smaller lod1; lamps hung from the shell; the door with a host
+        opening; everything reachable, nothing outside the reservation."""
         shell = self.ws / 'landmarks' / 'test-glass'
         shell.mkdir(parents=True)
         box = lambda x0, y0, x1, y1: {'type': 'Polygon', 'coordinates': [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
         (shell / 'landmark.json').write_text(json.dumps({'schema': 'landmark/1', 'position_enu_m': [0, 0, 0], 'reservation_footprint': box(-40, -14, 40, 14)}))
         (shell / 'source-evidence.json').write_text(json.dumps({'origin_enu_m': [0, 0, 0], 'right_enu': [1, 0], 'along_enu': [0, 1]}))
         code = f'''import sys;sys.path.insert(0,".")
-import json, numpy as np, shapely, build, glasshouse, reach, glb
+import json, numpy as np, shapely, build, glasshouse, reach, glb, instancing
 from pathlib import Path
 from shapely.geometry import box, Point
 B = 10.
@@ -220,16 +221,23 @@ glasshouse.prepare(it); es = glasshouse.entries(it); glasshouse.build(it)
 v, area, pieces = reach.check(it, build.RULES["cat"])
 res = it.shell["reservation"].buffer(.01)
 V = np.concatenate([np.concatenate(vv) for vv, n, t in it.visual.parts.values() if vv])
-leaves = np.concatenate([np.concatenate(vv) for m, (vv, n, t) in it.visual.parts.items() if vv and build.PALETTE[m][0] == "foliage"])
+IV = instancing.vertices(it)
+leaves = np.concatenate([np.concatenate(vv) for m, (vv, n, t) in it.visual.parts.items() if vv and build.PALETTE[m][0] == "foliage"] + [IV])
+pkg = [r for r in it.instances if r.get("library") == "package"]
+used = sorted({{r["asset"] for r in pkg}})
 wing = leaves[np.abs(leaves[:, 0]) > 9]
 print(json.dumps({{"reach": v["reachable_spaces"], "galleries": sorted(s["name"] for s in it.space), "z": round(it.z[0.], 2),
                   "entries": len(es), "cuts": sorted({{(f["properties"]["kind"], f["properties"]["host_part"]) for f in it.cuts}}),
                   "ponds": [round(f["properties"]["area_m2"]) for f in it.features if f["properties"].get("feature") == "pond"],
-                  "outside": int((~shapely.contains_xy(res, V[:, 0], V[:, 1])).sum()), "top": round(float(leaves[:, 2].max()), 2),
+                  "outside": int((~shapely.contains_xy(res, V[:, 0], V[:, 1])).sum()) + int((~shapely.contains_xy(res, IV[:, 0], IV[:, 1])).sum()),
+                  "top": round(float(leaves[:, 2].max()), 2),
                   "wing_top": round(float(wing[:, 2].max()), 2) if len(wing) else None, "plants": sum(it.plant_counts.values()),
-                  "instances": sorted({{i["asset"] for i in it.instances}}), "lamps": len(it.lights),
-                  "lod1_foliage": sum(1 for m in it.lod1.parts if build.PALETTE[m][0] == "foliage"),
-                  "materials": sorted(it.visual.parts)}}))'''
+                  "street": sorted({{i["asset"] for i in it.instances if i.get("library") == "street"}}), "lamps": len(it.lights),
+                  "lamp_heights": sorted({{round(l["at_enu_m"][2] - 10., 1) for l in it.lights}}),
+                  "package": len(pkg), "kinds": sorted({{it.assets[a].kind for a in used}}), "fit": it.instance_fit,
+                  "rows": sorted({{tuple(sorted(r)) for r in pkg}}),
+                  "lod1_smaller": all(it.assets[a].lod1.triangles() < it.assets[a].lod0.triangles() / 2 for a in used),
+                  "materials": sorted(set(it.visual.parts) | {{m for a in used for m in it.assets[a].lod0.parts}})}}))'''
         out = json.loads(run(code, self.ws).strip().split('\n')[-1])
         self.assertEqual(out['galleries'], ['east-pavilion', 'east-wing', 'rotunda', 'west-pavilion', 'west-wing'])
         n = len(out['galleries'])
@@ -242,9 +250,16 @@ print(json.dumps({{"reach": v["reachable_spaces"], "galleries": sorted(s["name"]
         self.assertLessEqual(out['top'], 10. + 8. - .5 + .05)                        # under the glass, 0.5 m clear
         self.assertLessEqual(out['wing_top'], 10. + 5. - .5 + .05)                   # under the wings' ridge
         self.assertGreater(out['plants'], 100)
-        self.assertIn('bench', out['instances'])
+        self.assertIn('bench', out['street'])
         self.assertGreater(out['lamps'], 2)
-        self.assertGreater(out['lod1_foliage'], 3)                                   # lod1 keeps the planting
+        self.assertGreaterEqual(min(out['lamp_heights']), 2.1)                       # hung from the shell, none on the floor
+        self.assertGreater(out['package'], 100)                                      # the planting: package instances
+        self.assertTrue({'palm', 'fern', 'groundcover', 'papyrus', 'elephant_ear'} <= set(out['kinds']))
+        self.assertEqual(out['rows'], [['asset', 'library', 'position_enu_m', 'scale', 'tint', 'yaw_degrees_enu']])
+        self.assertEqual(out['fit']['instance_vertices_over_glass'], 0)
+        self.assertEqual(out['fit']['instance_vertices_through_walls'], 0)
+        self.assertEqual(out['fit']['instance_vertices_over_walks_below_2_2_m'], 0)     # visitors walk upright under the planting
+        self.assertTrue(out['lod1_smaller'])                                         # each kind's lod1 under half its lod0
         for m in ('path_tile', 'path_band', 'path_inlay', 'path_border', 'kerb', 'soil', 'water', 'pond_coping', 'rail_iron', 'leaf_mid', 'frond', 'lily_pad', 'staging', 'terracotta'):
             self.assertIn(m, out['materials'])
 

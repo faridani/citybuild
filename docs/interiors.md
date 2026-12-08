@@ -65,7 +65,8 @@ datum. It is the same as tiles and landmark packages.
 | `walkable.glb.gz` | the surfaces the cat may stand on: floors, treads, escalator inclines, platform tops |
 | `plan.geojson` | per level: spaces as volumes (polygon, floor and ceiling, kind), walls, openings, connectors and entries, with their sources |
 | `cuts.geojson` | `ground_opening` where the interior meets the ground surface (stair wells, lift shafts); `host_opening` where a host shell needs a door or a roof light opened |
-| `instances.json.gz` | props from the street library a game already has, by its catalogue id: benches, planters, bins, lamps |
+| `instances.json.gz` | things placed many times: props of the street library a game already has, by catalogue id (benches, planters, bins, lamps), and the package's own assets (plants) |
+| `assets/<id>.glb.gz`, `assets/<id>-lod1.glb.gz` | the package's own assets, each in its own frame, with a lod1 (see "Package assets and instances") |
 | `props.glb.gz` | every other prop as a mesh of the package, in its frame: fare gates, shelves, counters, pews |
 | `preview/` | review renders and a plan sheet per level |
 
@@ -108,6 +109,13 @@ whole apart from its stairs: this is the opposite of a landmark's reservation.
   "validation": {"cat": {"radius_m": 0.105, "half_height_m": 0.23, "step_m": 0.22, "walkable_degrees": 44, "clearance_m": 0.46},
                  "reachable_spaces": "34/34", "stairs_ok": true, "closed": true, "outside_host": 0},
   "lod": {"lod0_within_m": 60, "lod1_within_m": 150},
+  "instances": {"file": "instances.json.gz", "count": 1393,
+                "street": {"count": 11, "assets": ["bench", "tree_ficus_medium"], "library": "street library catalogue ids"},
+                "package": {"count": 1382, "assets": 35, "triangles_if_all_lod0": 1071792, "triangles_if_all_lod1": 159964}},
+  "assets": [{"id": "plant-fern-0", "kind": "fern", "instances": 111, "height_m": 1.47, "radius_m": 2.05, "trunk_radius_m": 0.0,
+              "draw_distance_m": 60, "lod1_beyond_m": 12, "materials": ["frond", "leaf_light"], "note": "ground fern",
+              "files": {"lod0": {"file": "assets/plant-fern-0.glb.gz", "triangles": 900, "sha256": "..."},
+                        "lod1": {"file": "assets/plant-fern-0-lod1.glb.gz", "triangles": 108, "sha256": "..."}}}],
   "sources": [{"what": "indoor mapping", "url": "https://www.openstreetmap.org/", "licence": "ODbL 1.0"}],
   "files": {"lod0.glb.gz": {"triangles": 0, "sha256": "..."}}
 }
@@ -192,8 +200,10 @@ receipt says so. Lifts are walkable at each landing.
   `soil`), a `base_color_linear` and a `roughness`, so a game can map it onto its own materials.
   - A `light` material (a luminaire's diffuser) also has a `glow`: it gives off its colour times the glow, and the glTF
     carries it as `emissiveFactor`.
-  - `foliage` is leaves, fronds, stems and flowers: single-sided blades meant for a two-sided, lightly translucent
-    material.
+  - `foliage` is leaves, fronds, stems and flowers: single-sided blades with smooth normals, their front face the
+    leaf's upper side, meant for a two-sided, lightly translucent material. A foliage material also has an
+    `underside_color_linear` (the leaf's underside: paler and greyer, its colour mixed 30% towards its grey and made 30%
+    lighter) for the back face, and a `translucency` (0.25: the share of light let through).
   - `water` is a pond's surface (its liner below is `concrete`); `soil` is a bed's.
 
   No texture comes from a photograph.
@@ -201,8 +211,36 @@ receipt says so. Lifts are walkable at each landing.
   faces most: walls run along the wall and down, floors and ceilings east and south. A game's tile, terrazzo or
   concrete then tiles by its real size.
 - **Props:** a prop the street library already has is referenced by its catalogue id in `instances.json.gz`, so a game
-  that imported the library has it. Every other prop is a mesh in `props.glb.gz`, in the package's frame, so nothing is
-  missing at import.
+  that imported the library has it. A thing the package places many times (a glasshouse's plants) is a package asset
+  (below). Every other prop is a mesh in `props.glb.gz`, in the package's frame, so nothing is missing at import.
+
+### Package assets and instances
+
+A package can carry its own assets: meshes it places many times, written once each. A game instances them (one mesh,
+many transforms), so a glasshouse of fourteen hundred plants is 35 meshes, not fourteen hundred.
+
+- **Files:** `assets/<id>.glb.gz` (lod0) and `assets/<id>-lod1.glb.gz` (lod1, a simpler mesh of the same thing: here
+  six leaves in ten, each a simpler blade, every leaf where lod0 has it). Each is in its own frame: its base, where it
+  meets the ground, at the origin; metres; glTF X east, Y up, Z south. Its materials are the interior's palette, by
+  name.
+- **interior.json** lists them in `assets`: `id`, `kind`, `instances`, `height_m` and `radius_m` at scale 1,
+  `trunk_radius_m` (what a collision capsule needs; 0 when the cat walks through), `draw_distance_m` (beyond it the
+  instance is not drawn), `lod1_beyond_m` (beyond it the lod1 is drawn), `materials`, a `note` and the `files` with
+  triangles and SHA-256. Its `instances` block counts the rows of each library and the package instances' triangles
+  if every one were drawn at lod0, and at lod1.
+- **Rows** of `instances.json.gz`:
+  - `library`: `street` (a street-library catalogue id) or `package` (an asset of this package). A row without
+    `library` is `street` (packages written before assets).
+  - `asset`, `position_enu_m` (where the asset's base stands, over the datum), `yaw_degrees_enu` (turned about the
+    vertical, counter-clockwise from east) and `scale` (`[s, s, s]`; package assets scale uniformly).
+  - `tint` (optional): `[r, g, b]`, a multiplier of the base colour of every material of the instance, about 0.85 to
+    1.1 (brighter or darker, a little warmer or cooler), so that no two plants of an asset look the same. A game can
+    pass it as per-instance data.
+  - `draw_distance_m` (optional) overrides the asset's.
+- **Checks:** each package instance is placed in the package's frame and checked over every vertex, like the meshes:
+  inside the host's reservation, and in a glasshouse under the glass, inside the walls and off the walks to 2.2 m
+  (`validation`: `package_instances`, `instance_vertices_over_glass`, `instance_vertices_through_walls`,
+  `instance_vertices_over_walks_below_2_2_m`). A second build is byte-identical, assets included.
 
 ## Validation
 
@@ -421,8 +459,10 @@ halls), its walls and its doors. The upper floors are hardly mapped and stay clo
 - all 63 spaces (48 shops, 14 halls, the nave) and all 11 entries reachable for the cat;
 - no vertex outside the shell's reservation;
 - one lantern 177.7 m long through one roof `host_opening`;
-- triangles: `lod0` 183,499, `lod1` 35,496, `collision` 22,966, props 195,540 (126,000 of them produce: 373 crates of about
-  340, every piece its own size, turn and shade); 82 light anchors.
+- triangles: `lod0` 183,499, `lod1` 35,496, `collision` 22,966, props 73,960; 82 light anchors;
+- the produce in 373 crates: 6,425 package instances of 18 assets (each kind twice: round fruit and heads icospheres of
+  80 triangles, carrots, zucchini and eggplant 64; lod1 20 and 16; drawn to 25 m), every piece its own size, turn and
+  shade (a tint, a third of them deeper); 486,320 triangles if every piece were drawn at lod0, 121,580 at lod1.
 
 **For the game:**
 - The shell's collision fills its interior zone with a solid block, which its generator makes. It must go where this
@@ -440,7 +480,8 @@ halls), its walls and its doors. The upper floors are hardly mapped and stay clo
 
 The third pilot fits an interior to a glasshouse: `--host landmark:conservatory-of-flowers` on OSM's
 `building=conservatory` (way/30675038). OpenStreetMap maps no indoor spaces there, only the building and its doors.
-`engine/interiors/glasshouse.py` builds the interior and `engine/interiors/plants.py` its planting.
+`engine/interiors/glasshouse.py` builds the interior and `engine/interiors/plants.py` its plants, which are package
+assets (`engine/interiors/instancing.py`).
 
 **From the shell's package** (read only; `landmark.json`, `source-evidence.json` and `lod0.glb.gz`, with their SHA-256
 in `host`):
@@ -480,35 +521,52 @@ urns) are left out of this, and the game drops them, with the shell's floor, whe
   - The water is 8 cm under the floor, inside a stone coping 0.32 m wide and 0.26 m high.
   - An iron rail runs along the half of the coping that faces the door.
   - Lily pads float on the water, with a few flowers.
-- **Planting** by gallery, the biggest first, each plant sized to the glass over it and 0.5 m under it. Each is then
-  built on its own and made smaller (up to four times) where any leaf would reach within 0.2 m of the glass above it
-  or out through a wall, else left out:
-  - plants are drawn at random in the beds, kept apart by their size, with trunks 0.25 m inside the kerbs;
-  - palms, bananas, tree ferns, cycads, elephant ears, leafy shrubs, ferns, rosettes (bromeliads with flower
-    spikes), orchids, papyrus, pitcher plants and low groundcover;
-  - each is built from blades along curved midribs, fronds with leaflets, and tapered trunks: no spheres and no
-    billboards;
-  - climbers grow up the rotunda's columns;
-  - the street library's palms and a fig stand under the dome (`instances.json.gz`, scaled to the glass), with its
-    benches by the walks.
-- **The potted-plants gallery** has two-tier timber staging along its glass walls, with terracotta pots of ferns,
-  rosettes and orchids. Urns with cycads flank the door, and up to eight benches of the street library stand by the
-  walks.
-- **Lamps:** a slim iron post with a lantern every 9 m along the axis and four round the ring (`lamp` light anchors).
+- **Plants** are twelve kinds, each built two to four times from different seeds as package assets (35 in all):
+  palms, bananas, tree ferns, cycads, elephant ears, leafy shrubs, ferns, rosettes (bromeliads with flower spikes),
+  orchids, papyrus, pitcher plants and groundcover.
+  - Leaves are blades along curved midribs, 4 to 8 segments long and five points across, cupped and folded at the
+    midrib, with smooth normals and a gentle droop. Bananas' margins are torn through to near the midrib in a few
+    places, each strip past a tear hanging a little lower. Bromeliads' leaves are toothed, and so are some shrubs' and
+    some groundcovers'. Fronds carry leaflets that are small curved blades; trunks and stems are tapered tubes. No
+    spheres and no billboards.
+  - Groundcover is a clump of 20 to 30 leaves of 5 to 12 cm, each on its stalk 5 to 22 cm over the soil.
+- **Planting** by gallery, canopy first (palms, bananas, tree ferns, cycads), then the understorey, which grows
+  under them, clear of their trunks. The lowland beds (the rotunda's and the apse's) are the densest: groundcover 0.45
+  plants per m2, ferns 0.2, elephant ears 0.18, shrubs 0.16, rosettes 0.14.
+  - Each plant is an instance of one of its kind's assets, turned at random, scaled to a height drawn from its kind's
+    range and 0.5 m under the glass over it, and tinted.
+  - Placed in the package's frame, it is checked over every vertex: where any would reach within 0.2 m of the glass
+    above it, out through a wall, or over a walk lower than 2.2 m (more than 0.3 m in from the walk's edge: visitors
+    walk upright under the planting), it is made smaller (up to four times), else left out.
+  - Plants are drawn at random in the beds, kept apart by their size, with trunks 0.25 m inside the kerbs.
+  - Climbers grow up the rotunda's columns (meshes of the interior).
+  - The street library's palms and a fig stand under the dome (scaled to the glass), with its benches by the
+    walks.
+- **The potted-plants gallery** has two-tier timber staging along its glass walls, with terracotta pots holding
+  ferns, rosettes and orchids (instances, made smaller where they would reach through the glass). Urns with cycads
+  flank the door, and up to eight benches of the street library stand by the walks.
+- **Lamps** hang from the shell; none stands on the floor. Four are on the rotunda's columns (those nearest the four
+  quarters), each on a bracket out over the ring walk. The others are on the glazing bars beside the walks, every 9 m
+  on alternate sides. Each is an iron arm with a stay and a lantern hanging from its end, 3.2 m over the floor or 0.6 m
+  under the glass, whichever is lower (`lamp` light anchors, 12 at most).
 - **Doors:** OSM's main entrance, on the zone's edge, with a `host_opening` (`host_part: door`) for the game to open
   the shell's door. Where a walk passes one of the shell's screens, another `host_opening` (`host_part: door`, the
   walk's width) opens it. Elsewhere the screens stand in the cat's way, and the reach check counts them. OSM's other
   doors stay closed.
 
-**lod1** keeps the planting at a fifth of the detail and leaves out what is lower than 0.8 m: the glasshouse
-is seen through glass from every distance.
+**Seen from afar:** the glasshouse is seen through glass from every distance, so its plants keep their own lod1 and
+draw distances: palms 250 m (lod1 beyond 40 m), bananas and tree ferns 200 m (30 m), shrubs, elephant ears and cycads
+120 m (20 m), papyrus 80 m, ferns 60 m, rosettes 40 m, orchids, pitcher plants and groundcover 30 m. The interior's own
+lod1 keeps the walks, beds, ponds, staging, urns and climbers.
 
 **Validation:**
 - 7 of 7 galleries and the door reachable for the cat;
 - no vertex outside the shell's reservation;
-- triangles: `lod0` 251,301, `lod1` 56,721, `collision` 17,943; 12 light anchors; 12 instances;
-- about 650 plants and 4 trees of the street library, each kept under the glass and inside the walls (checked over
-  byte-identical.
+- triangles: `lod0` 42,053, `lod1` 18,351, `collision` 18,847; 9 light anchors;
+- 1,382 plants (package instances of 35 assets) and 4 trees and 7 benches of the street library; no plant vertex over
+  the glass, through a wall or over a walk lower than 2.2 m;
+- the plants' triangles if every one were drawn at lod0: 1,071,792; at lod1: 159,964;
+- a second build is byte-identical.
 
 **Photographs read for construction** (Wikimedia Commons; reference only):
 

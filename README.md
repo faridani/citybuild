@@ -114,6 +114,11 @@ street survey, palms, street library, OpenBuild previews). Generation itself is 
 physically based sky; `engine/blender_compat.py` picks the one the running Blender has. A Blender whose Cycles lacks
 OpenImageDenoise (some Linux distributions' packages) renders without denoising; the renders warn when it does.
 
+![Blender 4.5's Nishita sky and 5.0's two skies under the tile render's sun](docs/images/blender-sky-45-50.jpg)
+*The tile render's sky and sun over a grey ground. Blender 5.0's single-scattering sky (middle) matches 4.5's
+Nishita (left) within a few levels of 255, so the renders use it. 5.0's new multiple-scattering model (right) turns
+the sky and the ground's fill light blue, and it loses the warm band of haze at the horizon.*
+
 ```bash
 git clone https://github.com/faridani/citybuild
 cd citybuild
@@ -281,15 +286,37 @@ citybuild -w yosemite region --around 37.7383,-119.5856,6000
 citybuild -w yosemite region-render --around 37.7383,-119.5856,6000
 ```
 
+| | |
+|---|---|
+| ![Tunnel View](docs/images/region-tunnel-view.jpg) | ![Half Dome from Glacier Point](docs/images/region-glacier-point.jpg) |
+| Tunnel View: El Capitan on the left, the valley and the cliffs of its south wall. | Half Dome from Glacier Point. |
+| ![El Capitan from Taft Point](docs/images/region-taft-point.jpg) | ![South Lake Tahoe from Heavenly](docs/images/region-south-lake.jpg) |
+| El Capitan across the valley from the tip of Taft Point. | South Lake Tahoe and the lake from Heavenly's slopes. |
+
+Review renders of the config's views, all overlooks checked on 3DEP's heights. Granite replaces the ground texture on
+steep ground; the trees are the street library's models, scaled to LANDFIRE's heights and cleared round each
+camera.
+
 [docs/regional.md](docs/regional.md) has what is built and what comes next (towns at full detail, Half Dome and El
 Capitan as landforms from 1 m lidar, OpenStreetMap extracts), and its sources are in
 [docs/data-sources.md](docs/data-sources.md).
 
-### Interiors (proposal)
+### Interiors
 
-[docs/interiors.md](docs/interiors.md) proposes explorable interiors: an interior package per building (stations,
-landmarks, anything mapped indoors in OpenStreetMap) and rule-made ground floors in generated tiles, with entries a
-game can turn into doorways and a reachability check at a small animal's scale. Nothing of it is built yet.
+`citybuild interior` builds explorable interiors as packages ([docs/interiors.md](docs/interiors.md)), from
+OpenStreetMap's indoor mapping where there is some and from rules where there is none. Each package has entries a game
+can turn into doorways and a reachability check at a small animal's scale. Three pilots are built:
+- **Powell Street Station:** the concourse and its Muni and BART platforms, from the indoor mapping.
+- **The Ferry Building:** a market hall fitted to a landmark's shell. Its crates of produce are package instances.
+- **The Conservatory of Flowers:** a glasshouse fitted to a landmark's shell. Its 1,382 plants are instances of 35
+  plant assets, each kept under the glass, inside the walls and off the walks.
+
+| | |
+|---|---|
+| ![Powell Street Station](docs/images/interior-powell-platform.jpg) | ![The Ferry Building's nave](docs/images/interior-ferry-nave.jpg) |
+| Powell Street Station: the BART platform. | The Ferry Building's nave: arcade, gallery, trusses and the lantern. |
+| ![Produce in the Ferry Building](docs/images/interior-ferry-produce.jpg) | ![The Conservatory of Flowers](docs/images/interior-conservatory.jpg) |
+| Crates of produce: every piece an instance of one of 18 assets (64 to 80 triangles), with its own size, turn and shade. | The Conservatory's highland gallery: tree ferns, elephant ears, ferns and groundcover along a walk kept clear to 2.2 m. |
 
 ## Limits
 
