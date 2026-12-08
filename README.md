@@ -304,6 +304,12 @@ from OpenStreetMap with `citybuild region-route`.
 
 ![Bay to the Sierra: the four areas and their chunks](docs/images/region-bay-to-sierra.png)
 
+In the Bay and the Delta the elevation model holds the channels' beds, so tidal water stands at sea level (0 m, where
+the city tiles draw the ocean), rivers never below it, and a bridge on a straight grade between the ground at the
+whole bridge's ends, its OpenStreetMap pieces joined, instead of draped down into the channel:
+
+![A section along the Carquinez Bridge](docs/images/region-carquinez-bridge-section.png)
+
 [docs/regional.md](docs/regional.md) has what is built and what comes next (towns at full detail, Half Dome and El
 Capitan as landforms from 1 m lidar, OpenStreetMap extracts), and its sources are in
 [docs/data-sources.md](docs/data-sources.md).

@@ -64,6 +64,52 @@ class Regional(unittest.TestCase):
             code = 'import sys;sys.path.insert(0,".");import chunk;print([w["id"] for w in chunk.osm("rep062_nm001",chunk.chunk_box("rep062_nm001"))])'
             self.assertEqual(self.run_code(code, ws).strip(), '[10]')
 
+    def test_a_bridge_in_pieces_is_graded_as_one(self):
+        """A bridge mapped as three ways end to end (the third more than 50 m beyond the chunk), a ramp forking from it
+        mid-span with a lower id, approach roads at both ends: each piece the chunk gets carries the whole bridge's ends
+        and how much of it lies beyond the piece's nodes (along the same road: the ramp is a bridge of its own), so its
+        deck grades on the whole bridge's line; files of the older format are written again, current ones are kept."""
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            nodes = {1: (37.74, -119.61), 2: (37.74, -119.6), 3: (37.74, -119.58), 4: (37.74, -119.54), 5: (37.745, -119.58), 6: (37.74, -119.49),
+                     7: (37.74, -119.5)}
+            ways = [(20, [1, 2], {'highway': 'primary', 'ref': 'CA 1'}), (21, [2, 3], {'highway': 'primary', 'ref': 'CA 1', 'bridge': 'yes'}),
+                    (22, [3, 5], {'highway': 'primary_link', 'bridge': 'yes'}), (23, [3, 4], {'highway': 'primary', 'ref': 'CA 1', 'bridge': 'yes'}),
+                    (25, [4, 7], {'highway': 'primary', 'ref': 'CA 1', 'bridge': 'viaduct'}), (26, [7, 6], {'highway': 'primary', 'ref': 'CA 1'})]
+            xml = ''.join(f'<node id="{k}" lat="{a}" lon="{b}" version="1"/>' for k, (a, b) in nodes.items())
+            xml += ''.join(f'<way id="{w}" version="1">' + ''.join(f'<nd ref="{n}"/>' for n in ns) + ''.join(f'<tag k="{k}" v="{v}"/>' for k, v in t.items())
+                           + '</way>' for w, ns, t in ways)
+            (ws / 'bridge.osm').write_text(f'<?xml version="1.0" encoding="UTF-8"?><osm version="0.6" generator="test">{xml}</osm>', encoding='utf-8')
+            cfg = json.loads((ENGINE.parent / 'cities' / 'tahoe-yosemite.json').read_text())
+            cfg['sources']['osm']['extracts'] = [(ws / 'bridge.osm').as_uri()]
+            (ws / 'citybuild.json').write_text(json.dumps(cfg))
+            env = {**os.environ, 'CITYBUILD_WORKSPACE': str(ws)}
+            extract = lambda: subprocess.run([sys.executable, '-B', str(ENGINE / 'regional' / 'osm_extract.py'), '--chunks', 'rep062_nm001'],
+                                             cwd=str(ENGINE / 'regional'), env=env, check=True, capture_output=True, text=True).stdout
+            extract()
+            out = ws / 'downloads' / 'region' / 'osm-local'
+            got = {w['id']: w.get('bridge_chain') for w in json.loads((out / 'rep062_nm001.json').read_text())['elements']}
+            self.assertEqual(sorted(got), [20, 21, 22, 23])                        # 25 lies beyond the chunk's 50 m
+            ends = [[37.74, -119.6], [37.74, -119.5]]                              # the whole bridge, 25's far end included
+            self.assertEqual(got[21]['ends'], ends)
+            self.assertEqual(got[23]['ends'], ends)
+            span = lambda a, b: round((b - a) * 88020., 2)
+            self.assertEqual((got[21]['before_m'], got[21]['after_m']), (0., round(span(-119.58, -119.54) + span(-119.54, -119.5), 2)))
+            self.assertEqual((got[23]['before_m'], got[23]['after_m']), (span(-119.6, -119.58), span(-119.54, -119.5)))
+            self.assertIsNone(got[20])                                              # not a bridge
+            self.assertEqual(got[22]['ends'], [[37.74, -119.58], [37.745, -119.58]])  # the ramp: from where it leaves
+            receipt = out / 'rep062_nm001.json.request.json'
+            self.assertEqual(json.loads(receipt.read_text())['format'], 2)
+            self.assertIn('already written', extract())                             # current: kept
+            r = json.loads(receipt.read_text()); r.pop('format'); receipt.write_text(json.dumps(r))
+            self.assertIn('1 chunks written', extract())                           # an older file: written again
+            code = ('import sys;sys.path.insert(0,".");import numpy as np,chunk,json\n'
+                    'from shapely.geometry import LineString\n'
+                    'S=chunk.SEA\n'
+                    'f=chunk.bridge_deck(LineString([(0,0),(1000,0)]),S+40.,S,lambda x,y:np.full(len(np.atleast_1d(x)),S-30.),1000.,2000.)\n'
+                    'print(json.dumps([round(float(v)-S,2) for v in f(np.array([0.,1000.]),np.zeros(2))]))')
+            self.assertEqual(json.loads(self.run_code(code, ws)), [30.0, 20.0])  # 1 to 2 km along a 4 km grade from 40 m to 0
+
     def test_overpass_requests_wait_for_a_machine_wide_slot(self):
         with tempfile.TemporaryDirectory() as d:
             ws = Path(d)
@@ -237,6 +283,33 @@ print(json.dumps(out))'''
             self.assertGreater(out['dist'][0], 0)
             self.assertLess(out['dist'][1], 0)                        # signed: negative under water
             self.assertEqual(out['road'], {'forest': .25, 'herb': .35, 'developed': .4})
+
+    def test_tidal_water_stands_at_sea_level_and_bridges_span(self):
+        """Where the DEM holds the channels' beds (the Bay's and the Delta's): a bay becomes water at sea level (0 m, where
+        the city tiles draw the ocean), cut to the chunk widened by 200 m; a river on a bed 5 m below sea level stands at
+        sea level and one on higher ground keeps its height; a 1 km bridge between abutments 30 and 10 m up runs straight
+        between them over a bed 37 m deep, keeps 1 m over a hill in its way, and 2 m over the sea when its ends are low."""
+        with tempfile.TemporaryDirectory() as d:
+            ws = self.workspace(d)
+            code = ('import sys;sys.path.insert(0,".");import numpy as np,chunk,json\n'
+                    'from shapely.geometry import box,LineString\n'
+                    'S=chunk.SEA\n'
+                    'sea=chunk.sea_levels([box(-5000,-5000,600,5000)],(0,0,4000,4000))\n'
+                    'Hr=chunk.river_surface(lambda x,y:np.where(np.asarray(x)<0,S-5.,S+3.))\n'
+                    'bed=lambda x,y:np.where((np.asarray(x)>=700)&(np.asarray(x)<=760),S+40.,S-37.)\n'
+                    'line=LineString([(0,0),(1000,0)])\n'
+                    'f=chunk.bridge_deck(line,S+30.,S+10.,bed)\n'
+                    'low=chunk.bridge_deck(line,S-5.,S-5.,bed)\n'
+                    'r=lambda v:[round(float(q)-S,2) for q in v]\n'
+                    'print(json.dumps({"sea":[[round(c) for c in p.bounds] for p,lv in sea],"level":[round(lv-S,3) for p,lv in sea],'
+                    '"river":r(Hr(np.array([-10.,10.]),np.array([0.,0.]))),"deck":r(f(np.array([0.,500.,730.,1000.]),np.zeros(4))),'
+                    '"low":r(low(np.array([500.]),np.zeros(1)))}))')
+            out = json.loads(self.run_code(code, ws))
+            self.assertEqual(out['sea'], [[-200, -200, 600, 4200]])
+            self.assertEqual(out['level'], [0.0])
+            self.assertEqual(out['river'], [0.0, 3.0])                 # at sea level over the deep bed; on the ground above it
+            self.assertEqual(out['deck'], [30.0, 20.0, 41.0, 10.0])    # abutments, a straight grade, 1 m over the hill
+            self.assertEqual(out['low'], [2.0])                        # never under 2 m over the sea
 
 
 if __name__ == '__main__':

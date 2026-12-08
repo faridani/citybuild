@@ -12,9 +12,13 @@ north -4 to 0 km in the city frame). Writes <workspace>/region/<chunk>/:
                                 grass, snow, developed, water bed) with bare granite on steep slopes, darker hollows,
                                 lighter ridges and value noise in world coordinates; LOD1 and LOD2 add the forest
                                 canopy's colour, for distances where tree instances are not drawn
-  water.glb.gz                  NHDPlus HR waterbodies and areas at the DEM's hydro-flattened surface, flowlines as
+  water.glb.gz                  NHDPlus HR waterbodies and areas at the DEM's hydro-flattened surface; the sea, bays and
+                                estuaries flat at sea level (0 m, as the city tiles draw the ocean) and rivers never below
+                                it, where the DEM holds the channels' beds (the Bay's and the Delta's do); flowlines as
                                 ribbons; glaciers and ice fields as snow
-  roads.glb.gz                  OpenStreetMap highways, tracks and paths as ribbons on the terrain
+  roads.glb.gz                  OpenStreetMap highways, tracks and paths as ribbons on the terrain; bridges on a straight
+                                grade between the ground at the whole bridge's ends (its pieces joined by osm_extract.py),
+                                at least 1 m over the ground and 2 m over the sea; piers the same
   trees.json.gz                 tree instances [east, north, ground, height, crown radius, class] from LANDFIRE tree
                                 cover and height on a jittered grid (--trees landfire), or from the lidar canopy height
                                 model where the config's collections cover the chunk (--trees lidar)
@@ -65,6 +69,11 @@ GROUND = {'rock': (.25, .235, .215), 'rock_dark': (.12, .113, .10), 'duff': (.16
 DEVELOPED = {13: {'forest': .55, 'herb': .15}, 14: {'forest': .55, 'herb': .15}, 15: {'forest': .55, 'herb': .15}, 16: {'herb': .70},
              17: {'shrub': .60}, 22: {'herb': .35, 'forest': .30}, 23: {'herb': .25, 'forest': .15}, 24: {'herb': .10}, 25: {'herb': .35, 'forest': .25}}
 SHORE = {'reach_m': 20., 'bank_m': 6., 'cliff_m': 10., 'beach_m': 12., 'shallows_m': 10., 'beach_slope_deg': [8., 16.]}
+SEA = 0. - DATUM      # tidal water's surface (z): 0 m above the elevation datum, where the city tiles draw the ocean
+# NHDPlus HR feature types: waterbodies 390 lake or pond, 436 reservoir, 493 estuary, 378 ice mass; areas 445 sea or
+# ocean, 312 bay or inlet, 460 stream or river, 336 canal or ditch; flowlines 460 and 336 the same
+TIDAL = {'waterbody': (493,), 'area': (445, 312)}
+BRIDGE = {'clear_m': 1.0, 'over_sea_m': 2.0}
 CANOPY = (.035, .05, .03)     # conifer forest seen from above: the far LODs' texture, where tree instances are not drawn
 SHARES = ['rock', 'duff', 'forest', 'shrub', 'herb', 'snow', 'developed', 'waterbed']
 MARGIN = 120          # metres of LANDFIRE fetched beyond the chunk, so the blurred cover meets the neighbour's
@@ -314,6 +323,50 @@ def lake_levels(lakes, H, box):
     return out
 
 
+def sea_levels(seas, box, margin=200.):
+    """The sea, bays and estuaries as lakes at sea level: each NHD polygon cut to `box` widened by `margin` (they run
+    for kilometres, and neighbouring chunks cut them alike), so the terrain under them goes under the surface and their
+    shores shelve as a lake's do."""
+    from shapely.geometry import box as sbox
+    clip = sbox(box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin)
+    out = []
+    for g in seas:
+        for p in getattr(g.intersection(clip), 'geoms', [g.intersection(clip)]):
+            if p.geom_type == 'Polygon' and p.area >= 4:
+                out.append((p, SEA))
+    return out
+
+
+def river_surface(H):
+    """A river's surface on the terrain, never below sea level: where the DEM holds the channel's bed (the Bay's and the
+    Delta's topobathymetry), a river draped on it lay metres under the sea. Canals and ditches keep the ground's height
+    (the Delta's islands are drained below sea level)."""
+    return lambda x, y: np.maximum(H(x, y), SEA)
+
+
+def ground_point(x, y):
+    """The DEM at one point, snapped to the 7.8 m grid so every chunk asks for the same sample (cached by position)."""
+    step = CHUNK / CELLS
+    gx, gy = round(x / step) * step, round(y / step) * step
+    tag = f"pt_{'p' if gx >= 0 else 'm'}{abs(round(gx))}_{'p' if gy >= 0 else 'm'}{abs(round(gy))}"
+    return float(dem(tag, gx - step, gy - step, step, 2)[1, 1])
+
+
+def bridge_deck(line, za, zb, H, before=0., after=0.):
+    """A bridge's deck along one of its mapped ways (line): a straight grade from the ground at the whole bridge's one
+    end to the ground at its other (its abutments; `before` and `after` metres of bridge lie beyond this way's first and
+    last node), at least 1 m over the ground under it and 2 m over sea level. Draped on a DEM, which has no bridges and
+    may hold the channel's bed, a bridge lay in the river or on the Bay's floor."""
+    import shapely
+    L = max(line.length + before + after, 1e-6)
+
+    def f(x, y):
+        x, y = np.atleast_1d(np.asarray(x, float)), np.atleast_1d(np.asarray(y, float))
+        s = (before + shapely.line_locate_point(line, shapely.points(x, y))) / L
+        return np.maximum(np.maximum(za + (zb - za) * s, H(x, y) + BRIDGE['clear_m']), SEA + BRIDGE['over_sea_m'])
+    return f
+
+
 def ease_shores(zp, pad, x0, y0, step, levels):
     """A hydro-flattened DEM breaks at the shore: the land ends in a bank metres above the flat lake. Within 20 m of a
     lake, banks up to 6 m (fading out by 10 m, so cliffs stay) shelve down to the water, and ground inside a lake that
@@ -530,19 +583,26 @@ def main():
     tile = sbox(x0, y0, x1, y1)
     # Water first: each lake's surface from the DEM inside it, then the shores shelve into it (NHD's whole lakes, so
     # neighbouring chunks ease their shared edge alike).
-    whole_lakes, areas, ice = [], [], []
+    whole_lakes, areas, ice, seas = [], [], [], []
     for g, p in nhd(name, 'waterbody', (x0, y0, x1, y1)):
         ftype = int(p.get('ftype') or 0)
         if ftype in (390, 436):
             whole_lakes.append(g)
+        elif ftype in TIDAL['waterbody']:
+            seas.append(g)
         elif ftype == 378 and not g.intersection(tile).is_empty:
             ice.append(g.intersection(tile))
     for g, p in nhd(name, 'area', (x0, y0, x1, y1)):
+        ftype = int(p.get('ftype') or 0)
+        if ftype in TIDAL['area']:
+            seas.append(g)
+            continue
         g = g.intersection(tile)
-        if not g.is_empty and int(p.get('ftype') or 0) in (460, 336):
-            areas.append(g)
+        if not g.is_empty and ftype in (460, 336):
+            areas.append((g, ftype))
     padded = (x0 - PAD * step, y0 - PAD * step, x1 + PAD * step, y1 + PAD * step)
-    levels = lake_levels(whole_lakes, height_at(zp, padded[0], padded[1], step), padded)
+    sea = sea_levels(seas, padded)
+    levels = lake_levels(whole_lakes, height_at(zp, padded[0], padded[1], step), padded) + sea
     zp, water_dist = ease_shores(zp, PAD, x0, y0, step, levels)
     z = zp[PAD:-PAD, PAD:-PAD]
     H = height_at(z, x0, y0, step)
@@ -558,8 +618,8 @@ def main():
         tex = {'rg_ground': (jpeg(far if lod else colour, size), 'image/jpeg')}
         counts[f'terrain-lod{lod}'] = {'triangles': glb.write(folder / f'terrain-lod{lod}.glb.gz', parts, PALETTE, (x0, y0, 0), tex),
                                        'points': kept, 'texels': size}
-    # Water: lakes and reservoirs flat at their surface (above); river areas and flowlines, roads and trees stand on the
-    # terrain mesh as drawn.
+    # Water: lakes, reservoirs and the sea flat at their surface (above); river areas and flowlines, roads and trees stand
+    # on the terrain mesh as drawn, rivers never below sea level.
     Hm = mesh_heights(z, x0, y0, step, ERRORS[0], EDGE[0], H)
     water = {}
     lakes = [(p.intersection(tile), lv) for p, lv in levels if not p.intersection(tile).is_empty]
@@ -570,37 +630,62 @@ def main():
                 water[k] = (np.vstack([v0, v]), np.vstack([n0, n]), np.vstack([tri0, t + len(v0)]))
             else:
                 water[k] = (v, n, t)
-    river = flat_polys(areas, lambda p: (lambda x, y: Hm(x, y) + .08), 'rg_water')
+    Hr = river_surface(Hm)
+    river = flat_polys([g for g, ft in areas if ft == 460], lambda p: (lambda x, y: Hr(x, y) + .08), 'rg_water')
+    canal = flat_polys([g for g, ft in areas if ft == 336], lambda p: (lambda x, y: Hm(x, y) + .08), 'rg_water')
     snow = flat_polys(ice, lambda p: (lambda x, y: Hm(x, y) + .1), 'rg_snow')
-    flows = [(g, p) for g, p in nhd(name, 'flowline', (x0, y0, x1, y1)) if int(p.get('ftype') or 0) in (460, 336)]
-    lines = [ln for g, _ in flows for ln in (getattr(g.intersection(tile), 'geoms', [g.intersection(tile)])) if ln.geom_type == 'LineString']
-    widths = [3. for _ in lines]
-    streams = ribbons(lines, widths, Hm, .06, ['rg_water'] * len(lines))
+    flows = [(g, int(p.get('ftype') or 0)) for g, p in nhd(name, 'flowline', (x0, y0, x1, y1)) if int(p.get('ftype') or 0) in (460, 336)]
+    lines = {ft: [ln for g, f in flows if f == ft for ln in (getattr(g.intersection(tile), 'geoms', [g.intersection(tile)])) if ln.geom_type == 'LineString']
+             for ft in (460, 336)}
+    streams = [ribbons(lines[460], [3.] * len(lines[460]), Hr, .06, ['rg_water'] * len(lines[460])),
+               ribbons(lines[336], [3.] * len(lines[336]), Hm, .06, ['rg_water'] * len(lines[336]))]
     merged = {}
-    for d in (water, river, snow, streams):
+    for d in (water, river, canal, snow, *streams):
         for k, (v, n, t) in d.items():
             if k in merged:
                 v0, n0, tri0 = merged[k]
                 merged[k] = (np.vstack([v0, v]), np.vstack([n0, n]), np.vstack([tri0, t + len(v0)]))
             else:
                 merged[k] = (v, n, t)
-    counts['water'] = {'triangles': glb.write(folder / 'water.glb.gz', merged, PALETTE, (x0, y0, 0)), 'lakes': len(lakes), 'river_areas': len(areas),
-                       'flowlines': len(lines), 'ice': len(ice)}
+    in_tile = lambda ps: sum(1 for p, _ in ps if not p.intersection(tile).is_empty)
+    counts['water'] = {'triangles': glb.write(folder / 'water.glb.gz', merged, PALETTE, (x0, y0, 0)), 'lakes': len(lakes) - in_tile(sea),
+                       'sea': in_tile(sea), 'river_areas': len(areas), 'flowlines': len(lines[460]) + len(lines[336]), 'ice': len(ice)}
     # Roads and trails.
     W = {'motorway': 14, 'trunk': 12, 'primary': 9, 'secondary': 8, 'tertiary': 7, 'unclassified': 6, 'residential': 6, 'service': 4.5,
          'track': 3.5, 'path': 1.2, 'footway': 1.5, 'bridleway': 1.5, 'cycleway': 2.5, 'steps': 1.5}
-    rl, rw, rm = [], [], []
+    rl, rw, rm, decks = [], [], [], []
     for e in osm(name, (x0, y0, x1, y1)):
         t = e.get('tags', {})
         hw = t.get('highway')
         if hw not in W or t.get('tunnel') in ('yes', 'building_passage') or len(e.get('geometry', [])) < 2:
             continue
-        ln = LineString([xy(q['lon'], q['lat']) for q in e['geometry']]).intersection(tile)
+        full = LineString([xy(q['lon'], q['lat']) for q in e['geometry']])
+        ln = full.intersection(tile)
+        # A bridge (or a pier) stands on a straight grade between its ends (bridge_deck); its ends' ground is read the
+        # same way in every chunk it crosses, so the deck meets at the seam.
+        deck = None
+        if (str(t.get('bridge') or 'no') != 'no' or t.get('man_made') == 'pier') and full.length > 4 and not ln.is_empty:
+            ch = e.get('bridge_chain')         # the whole bridge this way is a piece of (osm_extract.py), else the way alone
+            (ax, ay), (bx, by) = (xy(c[1], c[0]) for c in ch['ends']) if ch else (full.coords[0][:2], full.coords[-1][:2])
+            deck = bridge_deck(full, ground_point(ax, ay), ground_point(bx, by), Hm, *((ch['before_m'], ch['after_m']) if ch else ()))
         for piece in getattr(ln, 'geoms', [ln]):
             if piece.geom_type == 'LineString' and piece.length > 1:
                 paved = t.get('surface') in ('asphalt', 'paved', 'concrete') or hw in ('motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential')
-                rl.append(piece); rw.append(W[hw]); rm.append('rg_road' if paved else 'rg_trail' if W[hw] < 3 else 'rg_track')
-    counts['roads'] = {'triangles': glb.write(folder / 'roads.glb.gz', ribbons(rl, rw, Hm, .12, rm), PALETTE, (x0, y0, 0)), 'ways': len(rl)}
+                mat = 'rg_road' if paved else 'rg_trail' if W[hw] < 3 else 'rg_track'
+                if deck is not None:
+                    decks.append((piece, W[hw], mat, deck))
+                else:
+                    rl.append(piece); rw.append(W[hw]); rm.append(mat)
+    roads = {}
+    for d in [ribbons(rl, rw, Hm, .12, rm)] + [ribbons([p], [w], f, .12, [m]) for p, w, m, f in decks]:
+        for k, (v, n, tr) in d.items():
+            if k in roads:
+                v0, n0, tr0 = roads[k]
+                roads[k] = (np.vstack([v0, v]), np.vstack([n0, n]), np.vstack([tr0, tr + len(v0)]))
+            else:
+                roads[k] = (v, n, tr)
+    counts['roads'] = {'triangles': glb.write(folder / 'roads.glb.gz', roads, PALETTE, (x0, y0, 0)), 'ways': len(rl) + len(decks),
+                       'bridges': len(decks)}
     # Trees.
     receipts_lidar = []
     trees = None

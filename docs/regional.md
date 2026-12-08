@@ -33,7 +33,25 @@ Each chunk (`region/<chunk>/`) holds:
   flattened DEM ends a lake in a bank metres above the water: within 20 m of a lake, banks up to 6 m shelve down to it
   (cliffs from 10 m stay), and gentle open ground within 12 m of a lake is beach sand, fading out 10 m under the water;
   roads, streams and trees stand on the terrain mesh as drawn (its LOD0 triangles), not on the finer DEM;
-- roads, tracks and trails from OpenStreetMap as draped ribbons;
+- tidal water: in the Bay and the Delta the DEM holds the channels' beds (the Carquinez Strait reads 37 m deep), so
+  - the sea, bays and estuaries (NHD's SeaOcean and BayInlet areas, Estuary waterbodies) are flat at sea level, 0 m,
+    where the city tiles draw the ocean; the bed under them stays under the surface and their shores shelve as a
+    lake's do;
+  - rivers never stand below sea level: a river on a bed below it is at sea level, and one on higher ground keeps its
+    height;
+  - canals and ditches keep the ground's height (the Delta's islands are drained below sea level);
+- roads, tracks and trails from OpenStreetMap as draped ribbons. The DEM has no bridges and holds the channel's bed,
+  so a draped Carquinez Bridge lay on the floor of the strait. So bridges stand on a straight grade between the ground
+  at the whole bridge's two ends (its abutments), at least 1 m over the ground under them and 2 m over sea level:
+  - OpenStreetMap often maps one bridge as several ways, and a chunk sees only the pieces near it. The extract pass
+    (`osm_extract.py`) reads bridge ways within 10 km of the chunks. It joins those of the same road end to end (the
+    same highway class, and the same ref where both have one; a ramp leaving a bridge is a bridge of its own). Each
+    piece carries `bridge_chain`: its whole bridge's ends, and how much of the bridge lies beyond the piece's nodes.
+  - Each end's ground is one DEM sample snapped to the 7.8 m grid, so the chunks a bridge crosses grade it alike.
+  - Piers (`man_made=pier`) stand the same way, so their far ends keep 2 m over the sea.
+
+  ![A section along the Carquinez Bridge](images/region-carquinez-bridge-section.png)
+
 - tree instances from LANDFIRE tree cover and height (or from the lidar canopy with `--trees lidar`);
 - GNIS names, with the DEM's elevation at the point (the GNIS text files no longer carry one);
 - a manifest with every input's receipt and the frame's east-west stretch at the chunk.
