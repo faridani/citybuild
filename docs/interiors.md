@@ -215,7 +215,7 @@ Each package records its results, and a package that fails is not installed.
 
 ```bash
 citybuild -w sf interior --osm way/160331904                                  # built: an interior with no shell (a station)
-citybuild -w sf interior --osm way/558731934 --host landmark:ferry-building   # planned: fitted to a landmark shell
+citybuild -w sf interior --osm way/558731934 --host landmark:ferry-building --id ferry-building-interior   # built: fitted to a landmark's shell
 citybuild -w sf interior --survey                                             # planned: indoor mapping per building
 ```
 
@@ -325,6 +325,54 @@ the cat needs. The numbers are in `rules.fitout` of `interior.json`.
 | Corridor at Powell Street station, June 2019 | Pi.1415926535 | CC BY-SA 3.0 |
 | Muni escalator at Powell station, June 2018 | Pi.1415926535 | CC BY-SA 3.0 |
 
+## The Ferry Building: a hall in a landmark's shell
+
+The second pilot fits an interior to a shell the game already has: `--host landmark:ferry-building` reads the landmark
+package in the workspace's `landmarks` folder (read only). The game's landmark package is an exterior
+shell with nothing inside. It has a facade 0.55 m thick to the 13.5 m eave, an open arcade on every side, and glazed
+shopfronts 3.3 m inside the facade, 5.7 m tall. `engine/interiors/hall.py` builds the hall inside it.
+
+**From the shell's package** (its `landmark.json` and `source-evidence.json`, with their SHA-256 in `host`):
+- the footprint and base height;
+- the arcade's depth and bays and the eave, from `authored_dimensions`;
+- the reservation, which nothing may leave (`outside_host_vertices` in the validation).
+
+**From OpenStreetMap** (`way/558731934`): the ground floor's spaces (the Grand Nave as one corridor, 48 shops, 7
+halls), its walls and its doors. The upper floors are hardly mapped and stay closed for now.
+
+**From rules** (`rules.hall` in `interior.json`):
+- **The interior zone** is the footprint less the arcade. Mapped spaces are cut to it; the unmapped rest becomes halls.
+- **The floor** is flush with the shell's arcade pavement.
+- **The glass line.** The shell's shopfront glass line becomes the interior's own glazing, bay for bay as the shell places
+  its panes, so the game can drop the shell's panes for these. Each footprint edge takes round(L / 5.4) panes, 0.2 m
+  apart and 0.1 to 5.8 m up, with bronze frames (three mullions, two transoms), stone piers between and a fascia to the
+  shops' ceiling.
+- **Doors.** OSM's doors within 4.5 m of the glass line (those on the facade too) move onto it. Where a mapped hall or
+  corridor meets the glass line with no door within 6 m, a rule door opens. Each door has a `host_opening` 1.8 by 2.8 m,
+  0.1 m thick (glass and frame).
+- **Shops** are one storey under the gallery level at 7.0 m, with ceilings at 6.6 m.
+  - On the nave, a hall or a corridor each shop has a storefront: a dark base, glass to 3 m between mullions, a door at
+    the middle, a blank board above and a fascia to the ceiling.
+  - Between shops are plaster partitions.
+  - Inside are a counter along the back and shelving on the side walls (props).
+- **The nave** rises to the eave less 0.5 m:
+  - a gallery 3 m deep on both sides at 7 m, with its slab edge, glass guards and a back wall with blank panels;
+  - iron columns along its edges every 5.4 m;
+  - steel trusses across every 5.4 m;
+  - a skylight down the middle (a `light` material and `skylight` anchors; the shell's roof over it is opaque, so the
+    game decides the daylight);
+  - globe pendants every 10.8 m.
+
+**Validation:**
+- all 63 spaces (48 shops, 14 halls, the nave) and all 11 entries reachable for the cat, in one connected piece;
+- no vertex outside the shell's reservation;
+- triangles: `lod0` 82,378, `lod1` 17,032, `collision` 15,808, props 2,728.
+
+**For the game:**
+- The shell's collision fills its interior zone with a solid block, which its generator makes. It must
+  go where this interior stands.
+- The shell's shopfront panes give way to the interior's, and the `host_opening`s cut its glass line.
+
 ## Pilot
 
 The pilot is five interiors, judged by the owner before anything scales.
@@ -332,7 +380,7 @@ The pilot is five interiors, judged by the owner before anything scales.
 | Interior | From data | From rules |
 |---|---|---|
 | Powell Street Station (host none) | rooms, corridors and platforms on levels -3 to -1, 37 steps, escalators and lifts, entrances | depths, ceilings, columns, fare-gate lines, platform edges, tracks from the railway ways |
-| Ferry Building (host landmark) | 57 rooms (stalls) and 28 walls and doors on levels 0 and 1 | the nave and skylight, the arcade, fitted to the landmark shell |
+| Ferry Building (host landmark) | 57 rooms (stalls) and 28 walls and doors on levels 0 and 1 | the nave and skylight, the arcade, fitted to the landmark shell (built, above) |
 | Conservatory of Flowers (host landmark) | one entrance | the dome gallery and wings, beds, paths and the pond, fitted to the shell; seen through glass, so `lod1` matters from outside |
 | A church (host landmark) | none | nave, aisles, crossing, apse, pews, altar and choir loft on the shell's bays |
 | Ghirardelli Square (hosts tile buildings or landmarks) | 1 to 4 level-tagged shops per building | plaza-level shop and restaurant rooms behind the plaza doors |

@@ -28,7 +28,7 @@ def level_name(it, q):
         rails = {t['tags'].get('railway') for t, *_ in it.trackbeds.get(q, [])}
         return 'platforms' + (' (subway)' if 'subway' in rails else ' (light rail)' if 'light_rail' in rails else '')
     if q > -1:
-        return 'plaza level'
+        return 'ground floor' if it.host.get('kind') == 'landmark' else 'plaza level'
     return 'concourse' if 'corridor' in kinds or 'hall' in kinds else 'rooms'
 
 
@@ -142,6 +142,15 @@ def write(it, pid, key, tags, osm_path, t0):
     over = {k: v['triangles'] for k, v in files.items() if k in LIMITS and v['triangles'] > LIMITS[k]}
     validation.update({'budgets': {k: f"{files[k]['triangles']}/{v}" for k, v in LIMITS.items()}, 'over_budget': over,
                        'lettering': 'none (sign faces are blank)', 'ceiling_above_ground': exposure(it)})
+    if getattr(it, 'shell', None):
+        res = it.shell['reservation'].buffer(.01)
+        out = 0
+        for mesh in (it.visual, it.props):
+            for v, n, t in mesh.parts.values():
+                if v:
+                    V = np.concatenate(v)
+                    out += int((~shapely.contains_xy(res, V[:, 0], V[:, 1])).sum())
+        validation['outside_host_vertices'] = out
     doc = {
         'schema': 'citybuild-interior/1', 'id': pid, 'name': tags.get('name'), 'osm': key, 'host': it.host, 'origin_enu_m': origin,
         'levels': [{'index': q, 'name': level_name(it, q), 'floor_m': round(it.z[q], 2),
@@ -156,7 +165,9 @@ def write(it, pid, key, tags, osm_path, t0):
         'sources': [{'what': 'indoor mapping: levels, rooms, corridors, platforms, walls, fare gates, stairs, escalators, lifts, entrances, tracks, fittings (no names used)',
                      'url': 'https://www.openstreetmap.org/', 'licence': 'ODbL 1.0', 'file': rel(osm_path), 'sha256': sha(osm_path)},
                     {'what': 'the street and open plaza heights', 'url': CONFIG.get('sources', {}).get('elevation', {}).get('service'),
-                     'licence': 'Public domain (USGS 3DEP)', 'file': rel(DATA / 'elevation-cm.npy')}],
+                     'licence': 'Public domain (USGS 3DEP)', 'file': rel(DATA / 'elevation-cm.npy')}] +
+                   ([{'what': f"the host's shell: footprint, base height, arcade depth and bays ({it.host['id']}, read only)",
+                      'files_sha256': it.host.get('package_sha256')}] if it.host.get('kind') == 'landmark' else []),
         'notes': it.notes, 'files': files, 'preview': [rel(p) for p in sheets]}    # no build time: a second run is byte-identical
     write_json(folder / 'interior.json', doc, True)
     print('INTERIOR', pid, json.dumps({'levels': len(doc['levels']), 'entries': len(doc['entries']), 'lights': len(it.lights),
@@ -170,6 +181,8 @@ def exposure(it, slab=.4, step=2.):
     2 m grid of points inside it, and the most it stands above. Levels open to the sky are left out, and so is ground
     within 5 m of an opening (a sunken plaza, a stair well), where 2 m cells read the pit rather than a roof."""
     out = []
+    if it.host.get('kind') != 'none':
+        return out                    # a host's interior stands above ground inside its shell
     for sp in it.space:
         if sp['level'] in it.open_levels:
             continue
