@@ -25,7 +25,7 @@ def sha(p):
 def level_name(it, q):
     kinds = {s['kind'] for s in it.space if s['level'] == q}
     if 'platform' in kinds:
-        rails = {t['tags'].get('railway') for t, _, _ in it.trackbeds.get(q, [])}
+        rails = {t['tags'].get('railway') for t, *_ in it.trackbeds.get(q, [])}
         return 'platforms' + (' (subway)' if 'subway' in rails else ' (light rail)' if 'light_rail' in rails else '')
     if q > -1:
         return 'plaza level'
@@ -76,7 +76,7 @@ def sheet(it, area, pieces, folder):
             fill(ax, s['geometry'], color=colours.get(s['kind'], '#ddd'), lw=0)
         if area.get(q) is not None:
             fill(ax, area[q], color='#7fb069', alpha=.55, lw=0)
-        for t, line, bed in it.trackbeds.get(q, []):
+        for t, line, bed, *_ in it.trackbeds.get(q, []):
             fill(ax, bed, color='#6b6b6b', alpha=.6, lw=0)
             ax.plot(*line.xy, color='#333', lw=1)
         for g in it.obstacles.get(q, []):
@@ -127,7 +127,7 @@ def write(it, pid, key, tags, osm_path, t0):
     validation, area, pieces = reach.check(it, it.rules['cat'])
     c = it.outline.centroid
     origin = [round(c.x, 2), round(c.y, 2), 0.]
-    pal = {k: (c, r) for k, (kind, c, r) in it.palette.items()}
+    pal = {k: tuple(v[1:]) for k, v in it.palette.items()}
     files = {}
     for name, mesh in (('lod0.glb.gz', it.visual), ('lod1.glb.gz', it.lod1), ('collision.glb.gz', it.coll), ('walkable.glb.gz', it.walk), ('props.glb.gz', it.props)):
         tris = mesh.write(folder / name, pal, origin)
@@ -149,7 +149,7 @@ def write(it, pid, key, tags, osm_path, t0):
                     'source': it.level_sources.get(q)} for q in sorted(it.floor, reverse=True)],
         'street_m': round(it.z[0.], 2),
         'entries': entries_json(it), 'lights': it.lights,
-        'materials': {k: {'kind': kind, 'base_color_linear': col, 'roughness': r} for k, (kind, col, r) in it.palette.items()},
+        'materials': {k: {'kind': v[0], 'base_color_linear': v[1], 'roughness': v[2], **({'glow': v[3]} if len(v) > 3 else {})} for k, v in it.palette.items()},
         'rules': {k: v for k, v in it.rules.items() if k != 'cat'}, 'validation': validation, 'lod': LOD,
         'instances': {'file': 'instances.json.gz', 'count': len(it.instances), 'assets': sorted({i['asset'] for i in it.instances}),
                       'library': 'street library catalogue ids'},
@@ -157,10 +157,11 @@ def write(it, pid, key, tags, osm_path, t0):
                      'url': 'https://www.openstreetmap.org/', 'licence': 'ODbL 1.0', 'file': rel(osm_path), 'sha256': sha(osm_path)},
                     {'what': 'the street and open plaza heights', 'url': CONFIG.get('sources', {}).get('elevation', {}).get('service'),
                      'licence': 'Public domain (USGS 3DEP)', 'file': rel(DATA / 'elevation-cm.npy')}],
-        'notes': it.notes, 'files': files, 'preview': [rel(p) for p in sheets], 'seconds': round(time.time() - t0, 1)}
+        'notes': it.notes, 'files': files, 'preview': [rel(p) for p in sheets]}    # no build time: a second run is byte-identical
     write_json(folder / 'interior.json', doc, True)
     print('INTERIOR', pid, json.dumps({'levels': len(doc['levels']), 'entries': len(doc['entries']), 'lights': len(it.lights),
-                                       'reachable': validation['reachable_spaces'], 'triangles': {k: v['triangles'] for k, v in files.items()}}), flush=True)
+                                       'reachable': validation['reachable_spaces'], 'triangles': {k: v['triangles'] for k, v in files.items()},
+                                       'seconds': round(time.time() - t0, 1)}), flush=True)
     return doc
 
 

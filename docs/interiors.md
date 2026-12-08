@@ -182,8 +182,13 @@ receipt says so. Lifts are walkable at each landing.
 ### Materials and props
 
 - **Materials:** as in landmark packages, `interior.json` holds a palette. Each material has a `kind` (`tile`,
-  `terrazzo`, `concrete`, `glass`, `steel`, `wood`, `plaster` or `stone`), a `base_color_linear` and a `roughness`, so a
-  game can map it onto its own materials. No texture comes from a photograph.
+  `terrazzo`, `concrete`, `glass`, `steel`, `wood`, `plaster`, `stone`, `rubber` or `light`), a `base_color_linear` and
+  a `roughness`, so a game can map it onto its own materials. A `light` material (a luminaire's diffuser) also has a
+  `glow`: it gives off its colour times the glow, and the glTF carries it as `emissiveFactor`. No texture comes from a
+  photograph.
+- **Texture coordinates:** `TEXCOORD_0` is a box projection in metres. Each triangle is projected onto the plane it
+  faces most: walls run along the wall and down, floors and ceilings east and south. A game's tile, terrazzo or
+  concrete then tiles by its real size.
 - **Props:** a prop the street library already has is referenced by its catalogue id in `instances.json.gz`, so a game
   that imported the library has it. Every other prop is a mesh in `props.glb.gz`, in the package's frame, so nothing is
   missing at import.
@@ -240,18 +245,85 @@ The pilot builds Powell Street Station (`way/160331904`) with host `none`.
 
 **From rules:**
 - **Landings.** Many mapped escalators are shorter than their rise needs at 30°, and several chain through a landing
-  the map does not draw. A landing pad stands wherever a stair, escalator or lift ends off its floor. Within 12 m of
-  the floor, a corridor joins it: 21 such spaces in all.
-- **The rest:** walls, ceilings, rule doors, trackbeds 1.0 m below the platforms, tactile edges, lights, blank signs,
-  and benches and bins on the platforms (street-library assets).
+  the map does not draw. A landing pad stands wherever a stair, escalator or lift ends off its mapped floor. Within
+  12 m of the floor, a corridor joins it: 13 such spaces in all.
+- **Construction detail** (above):
+  - 19 columns: 14 on the BART island, 5 on the Muni island between its stairs and escalators;
+  - four trackways, BART's with third rails, Muni's with contact wires, and eight tunnel mouths;
+  - escalator and stair wells with guards, shafts and soffits;
+  - fare gates, ticket machines, kiosks and boards;
+  - 132 light anchors with their fittings;
+  - blank signs and panels.
+- **OSM's own walls:** three walls drawn round the BART escalator groups, open at the foot, stand full height. They
+  enclose the space under the rising escalators.
 
-**Validation:** all 47 spaces and all 22 entries are reachable for the cat. Stairs have 0.17 m risers and 0.30 m
-treads. Triangles: `lod0` 41,701, `lod1` 28,537, `collision` 28,777.
+**Validation:** all 39 spaces and all 22 entries are reachable for the cat. Stairs have 0.17 m risers and 0.30 m
+treads. Triangles: `lod0` 172,929, `lod1` 29,672, `collision` 29,300.
 
 **Limits:**
 - Where a ceiling seems to stand above the ground over it, the elevation grid's 2 m cells are reading into a stair
   well or the plaza's edge. These are reported, not fixed.
-- A cat that drops onto a trackbed cannot climb back. The tunnels beyond the platforms are closed walls.
+- A cat that drops onto a trackbed cannot climb back; the game blocks the platform edges. The tunnels end 25 m on, in
+  black.
+- Construction detail is rule-made (below), the same on every level; finishes and colours are restrained choices, not
+  Powell's own scheme (no operator's colours or signs).
+
+### Construction detail
+
+The map gives spaces, walls, connectors and tracks. A blockout is not enough, so `engine/interiors/fitout.py` builds
+their construction by rule, as OpenBuild's facades dress a measured mass. Proportions follow published standards
+(guards, handrails, gauges, escalators) and what photographs of the stations show. The photographs were read for
+construction only; no pixel enters a package. All of it is in `lod0`; `lod1` and `collision` take what a far view or
+the cat needs. The numbers are in `rules.fitout` of `interior.json`.
+
+- **Walls:** a dark base 0.15 m high and 2 cm proud; tile to 2.7 m; a band 0.10 m high and 3 cm proud; plaster above.
+- **Track walls** (beside a trackbed): dark to 0.6 m above the platform; then a light field with two stripes
+  (2.55-2.70 and 2.80-2.95 m); then plaster. Framed blank panels, 1.3 by 1.9 m, are set every 7 m.
+- **Ceilings:** beams 0.35 m wide and 0.45 m deep cross every space but rooms, every 3 m from its centre. A
+  platform's beams run on over its trackways.
+- **Light fittings:** linear luminaires hang on rods 0.30 m under the beams, with glowing diffusers. Each light
+  anchor sits at its diffuser. Rooms have a pendant, and a strip runs under each escalator soffit.
+- **Columns:** round, 0.30 m radius, with a base ring and a capital. They stand every 9 m along platforms 6 m wide or
+  more, 1.5 m clear of stairs, escalators and lifts: one row, or two from 11 m wide. OSM often maps an island
+  platform as one half per track, so halves that meet are one island with one grid of beams, columns and signs.
+- **Platform edges:**
+  - the 0.61 m tactile strip, its nose 3 cm over the trackway;
+  - a rubbing strip on the dark platform face, 0.10-0.30 m below the edge.
+- **Trackways:**
+  - the top of rail 1.0 m below the platform;
+  - rails (0.157 m profile) on fastenings every 0.75 m, on continuous plinths 0.40 by 0.15 m, with a drain between;
+  - heavy metro (`railway=subway`): a third rail 0.75 m beyond the far running rail, with a cover board 0.22 m above
+    rail on brackets every 3 m;
+  - light rail: a contact wire 4.3 m above rail, on hangers every 6 m.
+- **Tunnels:** each trackbed runs 3 m past its platform's ends to a tunnel mouth, its lintel 4.9 m above rail. The
+  tunnel is lined for 25 m, with the rails running on, and ends in black.
+- **Stairs and escalators:**
+  - **The well.** The upper floor opens only as long as the headroom and the slab need (2.6 + 0.4 m). Guards (1.07 m:
+    posts every 1.2 m, rails, glass infill) stand on its three sides that no one steps off.
+  - **The shaft.** Between the lower ceiling and the upper floor, side walls and a soffit at headroom enclose the
+    connector. Below the shaft, the connector is open in the room.
+  - **Escalators:** stainless balustrades 0.95 m above the step line; rubber handrails turning round the newels;
+    comb plates; yellow step noses; a clad truss 1.0 m deep.
+  - **Stairs:** dark nosings; solid side walls with a stone coping at 1.07 m above the nosings; handrails at 0.86 m on
+    brackets, and a centre rail from 2.4 m wide.
+  - **At the street:** stone parapets; the ground opens only over the open run.
+- **Landing holes:** OSM leaves the foot or head of a stair or escalator out of the platform or hall around it. Such
+  an inner ring is floor, not a room to wall round.
+- **Equipment:**
+  - fare-gate cabinets 1.5 by 0.24 by 1.0 m, with sloped reader tops and glass paddles from 0.45 to 0.95 m;
+  - ticket machines with a plinth, a canopy, a dark screen and a ledge; glazed kiosks; free-standing map boards;
+  - blank double-sided signs (1.8 by 0.36 m) hung on rods with their foot at 2.5 m: every 27 m on platforms, every
+    24 m in corridors and over each fare-gate line;
+  - framed blank panels every 7 m on corridor walls.
+
+**Photographs read for construction** (Wikimedia Commons; reference only):
+
+| Photograph | By | Licence |
+|---|---|---|
+| BART platform at Powell Street station, November 2015 | Adam Moss | CC BY-SA 2.0 |
+| Muni Metro platform at Powell station, December 2018 | Marcin Wichary | CC BY 2.0 |
+| Corridor at Powell Street station, June 2019 | Pi.1415926535 | CC BY-SA 3.0 |
+| Muni escalator at Powell station, June 2018 | Pi.1415926535 | CC BY-SA 3.0 |
 
 ## Pilot
 

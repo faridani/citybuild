@@ -28,6 +28,7 @@ from shapely.ops import substring, unary_union, nearest_points
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import CONFIG, DATA, BOUNDS, DATUM, DL, OUT, LAT, LON, EAST, NORTH, fetch, read_json, write_json, rel, xy, ll
 import indoor
+import fitout
 from mesh import Mesh, polygons, strip, unit
 
 RULES = {
@@ -39,16 +40,31 @@ RULES = {
     'platform_above_rail_m': 1.0, 'platform_edge_strip_m': .61, 'trackbed_half_width_m': 2.1,
     'gauge_m': {'BART': 1.676, 'default': 1.435}, 'lift_shaft_m': 2.4, 'fare_gate_pitch_m': .9, 'fence_m': 1.1,
     'light_spacing_m': 3.5, 'cat': {'radius_m': .105, 'half_height_m': .23, 'step_m': .22, 'walkable_degrees': 44., 'clearance_m': .46},
+    'fitout': fitout.FIT,
 }
-PALETTE = {  # name: (kind, base_color_linear, roughness); no texture comes from a photograph
-    'floor_terrazzo': ('terrazzo', [.40, .38, .35], .50), 'platform_floor': ('stone', [.30, .30, .29], .60),
+PALETTE = {  # name: (kind, base_color_linear, roughness[, glow]); no texture comes from a photograph
+    'floor_terrazzo': ('terrazzo', [.56, .54, .50], .40), 'brick_paver': ('tile', [.24, .10, .055], .60),
+    'platform_floor': ('stone', [.30, .30, .29], .60),
     'wall_tile': ('tile', [.62, .60, .55], .35), 'wall_plaster': ('plaster', [.70, .68, .63], .80),
-    'ceiling': ('plaster', [.55, .55, .53], .85), 'concrete': ('concrete', [.33, .32, .30], .90),
-    'stair': ('stone', [.42, .41, .39], .60), 'steel': ('steel', [.45, .46, .47], .35), 'glass': ('glass', [.62, .66, .66], .05),
-    'rail': ('steel', [.35, .33, .31], .40), 'tactile': ('tile', [.62, .48, .10], .60), 'tunnel': ('concrete', [.05, .05, .05], .95),
-    'sign_blank': ('plaster', [.80, .80, .78], .50), 'machine': ('steel', [.30, .32, .34], .40), 'kiosk': ('wood', [.35, .30, .26], .60),
+    'wall_base': ('stone', [.035, .035, .035], .45), 'wall_band': ('steel', [.09, .09, .09], .40), 'wall_upper': ('plaster', [.60, .59, .56], .85),
+    'trackwall': ('tile', [.66, .64, .59], .35), 'trackwall_dark': ('tile', [.035, .035, .035], .50), 'trackwall_band': ('tile', [.40, .20, .10], .45),
+    'ceiling': ('plaster', [.55, .55, .53], .85), 'beam': ('concrete', [.46, .45, .42], .90), 'concrete': ('concrete', [.33, .32, .30], .90),
+    'luminaire': ('steel', [.55, .56, .57], .40), 'diffuser': ('light', [1.0, .95, .86], .50, 1.0),
+    'column': ('steel', [.10, .09, .085], .30), 'coping': ('stone', [.50, .49, .46], .60), 'parapet': ('stone', [.46, .45, .42], .70),
+    'stair': ('stone', [.42, .41, .39], .60), 'nosing': ('steel', [.12, .12, .11], .55), 'handrail': ('rubber', [.025, .025, .025], .55),
+    'steel': ('steel', [.45, .46, .47], .35), 'glass': ('glass', [.62, .66, .66], .05),
+    'escalator': ('steel', [.60, .61, .62], .22), 'escalator_step': ('steel', [.20, .20, .20], .50), 'escalator_plate': ('steel', [.40, .40, .40], .45),
+    'step_edge': ('tile', [.62, .48, .10], .55), 'comb': ('steel', [.48, .40, .12], .45),
+    'rail': ('steel', [.35, .33, .31], .40), 'plinth': ('concrete', [.27, .26, .245], .90), 'fastener': ('steel', [.12, .12, .12], .60),
+    'drain': ('steel', [.06, .06, .06], .60), 'third_rail': ('steel', [.28, .27, .25], .50), 'cover_board': ('plaster', [.52, .47, .33], .70),
+    'insulator': ('plaster', [.30, .26, .20], .60), 'contact_wire': ('steel', [.33, .22, .14], .40),
+    'tactile': ('tile', [.62, .48, .10], .60), 'rubbing_strip': ('rubber', [.03, .03, .03], .80),
+    'tunnel': ('concrete', [.0, .0, .0], .95), 'tunnel_lining': ('concrete', [.11, .11, .10], .95),
+    'sign_blank': ('plaster', [.80, .80, .78], .50), 'frame': ('steel', [.08, .08, .08], .40), 'screen': ('glass', [.02, .025, .03], .10),
+    'machine': ('steel', [.30, .32, .34], .40), 'kiosk': ('wood', [.35, .30, .26], .60),
+    'gate': ('steel', [.58, .59, .60], .25), 'gate_top': ('glass', [.03, .035, .04], .15),
 }
-GLB_PALETTE = {k: (c, r) for k, (kind, c, r) in PALETTE.items()}
+GLB_PALETTE = {k: tuple(v[1:]) for k, v in PALETTE.items()}
 CEILING = lambda kind: RULES['ceiling_m'].get(kind, RULES['ceiling_m']['default'])
 
 
@@ -191,19 +207,40 @@ class Interior:
             g = shapely.make_valid(s['geometry']).buffer(0)
             self.space.append({'id': s['osm'], 'level': q, 'kind': kind, 'access': s['tags'].get('access'), 'geometry': g,
                                'floor_m': self.z[q], 'ceiling_m': self.z[q] + CEILING(kind)})
-        # A level's floor: its spaces; corridors on a concourse are concourse.
-        self.floor = {}
+        # A level's floor: its spaces; corridors on a concourse are concourse. OSM leaves the foot or head of a stair or
+        # escalator out of the platform or hall around it (an inner ring); such a ring, and any under 2 m2, is floor too
+        # (the connector stands on it; a well opens where the connector needs one), not a room to be walled round.
+        self.floor, self.fills = {}, {}
         for q in sorted({s['level'] for s in self.space}):
-            self.floor[q] = unary_union([s['geometry'] for s in self.space if s['level'] == q]).buffer(.02).buffer(-.02)
+            fl = unary_union([s['geometry'] for s in self.space if s['level'] == q]).buffer(.02).buffer(-.02)
+            lines = [c['geometry'] for c in self.d['connectors'] if q in c['levels'] and c['geometry'].geom_type != 'Point']
+            fills = []
+            for p in polygons(fl):
+                for r in p.interiors:
+                    hole = Polygon(r)
+                    if hole.area < 2. or any(hole.intersects(l) for l in lines):
+                        near = min((s for s in self.space if s['level'] == q), key=lambda s: s['geometry'].distance(hole))
+                        fills.append((hole, near['kind']))
+            self.fills[q] = fills
+            self.floor[q] = unary_union([fl] + [g for g, k in fills]).buffer(.02).buffer(-.02) if fills else fl
+        self.mapped_floor, self.spans = dict(self.floor), {}
+
+    def level_floor(self, q):
+        """A level's floor: its spaces, the rings filled as floor and the connectors' own runs on it."""
+        return unary_union([s['geometry'] for s in self.space if s['level'] == q] + [g for g, k in self.fills.get(q, [])] +
+                           self.spans.get(q, [])).buffer(.02).buffer(-.02)
 
     # ----------------------------------------------------------------------------------- tracks and platforms
     def tracks(self):
-        self.trackbeds = {}
+        """Trackbeds beside each platform: along the track for the platform's length and 3 m past each end, where the
+        tunnels begin, from the platform's edge (meeting it without a gap) to 2.1 m or more past the track's centre."""
+        self.trackbeds, self.tunnel_ends = {}, {}
         for q in self.floor:
             plats = [s for s in self.space if s['level'] == q and s['kind'] == 'platform']
             if not plats:
                 continue
-            reach = unary_union([s['geometry'] for s in plats]).buffer(30)
+            pl = unary_union([s['geometry'] for s in plats])
+            reach = pl.buffer(30)
             lines = []
             for t in self.d['tracks']:
                 if (t['levels'] and t['levels'][0] == q) or (not t['levels'] and str(t['tags'].get('layer')) == str(int(q))):
@@ -211,13 +248,21 @@ class Interior:
                     for part in getattr(g, 'geoms', [g]):
                         if part.geom_type == 'LineString' and part.length > 5:
                             lines.append((t, part))
-            beds = []
-            pl = unary_union([s['geometry'] for s in plats])
+            beds, ends = [], []
             for t, line in lines:
-                half = max(RULES['trackbed_half_width_m'], pl.distance(line) + .7)   # from the platform edge past the far rail
-                bed = strip(line, 2 * half).difference(pl.buffer(.05))
-                beds.append((t, line, bed))
+                ss = [line.project(Point(v)) for p in polygons(pl) for v in p.exterior.coords]
+                s0, s1 = max(0., min(ss) - 3.), min(line.length, max(ss) + 3.)
+                if s1 - s0 < 5:
+                    continue
+                seg = substring(line, s0, s1)
+                half = max(RULES['trackbed_half_width_m'], pl.distance(seg) + .7)
+                bed = strip(seg, 2 * half).difference(pl)
+                away = fitout.far_side(seg, pl)
+                beds.append((t, seg, bed, half, away))
+                c = np.asarray(seg.coords)
+                ends += [(c[0, :2], unit(c[1], c[0]), half, t, away), (c[-1, :2], unit(c[-2], c[-1]), half, t, away)]
             self.trackbeds[q] = beds
+            self.tunnel_ends[q] = ends
 
     # ----------------------------------------------------------------------------------- connectors
     def connectors(self):
@@ -277,7 +322,17 @@ class Interior:
         c['riser'], c['tread'], c['risers'] = riser, tread, n
         return out, s
 
+    def ceiling_z(self, q):
+        sp = [s for s in self.space if s['level'] == q]
+        return self.z[q] + (max(CEILING(s['kind']) for s in sp) if sp else CEILING('default'))
+
     def build_connectors(self):
+        """Stairs and escalators: treads, landings and inclines; where they pass between levels, a well in the upper
+        floor as long as the headroom needs (guarded on the three sides no one steps off), a shaft from the lower
+        ceiling to the upper floor with a soffit at headroom, and below it the connector open in the room (escalators
+        with balustrades, handrails, comb plates and a clad truss; stairs with nosings, solid side walls and
+        handrails)."""
+        F = fitout.FIT
         self.holes = {}
         for c in self.conn:
             if c['kind'] == 'lift':
@@ -296,55 +351,119 @@ class Interior:
                 self.notes.append(f"{c['src']['osm']}: mapped {c['mapped_run_m']:.1f} m long, needs {run:.1f} m for {c['z_top'] - c['z_bot']:.2f} m at the rules; "
                                   f"extended at {how}" + ('' if top_ok(start) and bot_ok(start) else ' (a landing still misses its floor)'))
             a = c['top']
-            P = lambda s, off=0.: a + u * s + w * off
+            P = lambda s, off=0., a=a, u=u, w=w: a + u * s + w * off
             half = c['width'] / 2
-            foot = Polygon([P(0, -half - .15), P(run, -half - .15), P(run, half + .15), P(0, half + .15)])
-            c['footprint'] = foot
-            land_top = Polygon([P(0, -half), P(prof[0][2], -half), P(prof[0][2], half), P(0, half)])
+            esc = c['kind'] == 'escalator'
+            top_lv, bot_lv = c['levels'][1], c['levels'][0]
+            zt, zb = c['z_top'], c['z_bot']
+            c['footprint'] = Polygon([P(0, -half - .15), P(run, -half - .15), P(run, half + .15), P(0, half + .15)])
             c['top_point'] = P(prof[0][2] / 2); c['bottom_point'] = P((prof[-1][1] + prof[-1][2]) / 2)
             s_top, s_bot = prof[0][2], prof[-1][1]          # where the top landing ends and the bottom landing begins
-            # The floor of the upper level opens over the descending part; the lower ceiling opens under it.
-            desc = Polygon([P(prof[0][2], -half - .15), P(run, -half - .15), P(run, half + .15), P(prof[0][2], half + .15)])
-            self.holes.setdefault(c['levels'][1], []).append(desc)
-            self.holes.setdefault(('ceiling', c['levels'][0]), []).append(desc)
-            zb = c['z_bot']
+            K = []
             for kind, s0, s1, z in prof:
-                q = Polygon([P(s0, -half), P(s1, -half), P(s1, half), P(s0, half)])
+                if kind == 'landing':
+                    K += [(s0, z), (s1, z)]
+            K = [k for i, k in enumerate(K) if i == 0 or k[0] > K[i - 1][0] + 1e-6]
+            zl = lambda s, K=K: fitout.line_z(K, s)
+            span = lambda s0, s1, o: Polygon([P(s0, -o), P(s1, -o), P(s1, o), P(s0, o)])
+            # The upper floor opens until the connector has dropped its headroom and the slab; the lower ceiling opens
+            # where the connector passes through it.
+            s_up = min(s_bot, max(s_top + .5, fitout.s_at(K, zt - RULES['soffit_clear_m'] - RULES['slab_m'])))
+            c['open_run_m'] = s_up
+            if top_lv != 0.:
+                self.holes.setdefault(top_lv, []).append(span(s_top, s_up, half + .15))
+            zc_b = self.ceiling_z(bot_lv)
+            shaft = zt > zc_b + .05
+            s_lo1 = min(s_bot, fitout.s_at(K, zc_b - RULES['soffit_clear_m'])) if shaft else s_top
+            s_lo0 = max(s_top, fitout.s_at(K, zc_b + (F['escalator_m']['truss'] if esc else 0.))) if esc else s_top
+            if shaft and s_lo1 > s_lo0 + .2:
+                self.holes.setdefault(('ceiling', bot_lv), []).append(span(s_lo0, s_lo1, half + .15))
+            # The connector's own floor: OSM often leaves the foot or head of a stair or escalator out of the space around
+            # it (a notch or a hole). The part of its run inside each level's room is that level's floor, so no
+            # perimeter wall boxes it in: at the foot, from where it comes down through the ceiling; at the head, the
+            # landing and the well.
+            for q, g in ((bot_lv, span(s_lo0 if shaft else 0., run, half + .15)), (top_lv, span(0., s_up, half + .15))):
+                if q in self.floor:
+                    self.spans.setdefault(q, []).append(g)
+                    self.floor[q] = self.level_floor(q)
+            # Treads, landings and the incline: stairs stay solid down to the floor below, escalator landings are plates.
+            top_mat = 'stair' if not esc else 'escalator_plate'
+            for i, (kind, s0, s1, z) in enumerate(prof):
+                q = span(s0, s1, half)
                 if kind == 'incline':
-                    za, zc = c['z_top'], c['z_bot']
+                    za, zc = zt, zb
                     pts = [(*P(s0, -half), za), (*P(s1, -half), zc), (*P(s1, half), zc), (*P(s0, half), za)]
                     self.walk.quad('steel', *pts, (0, 0, 1)); self.coll.quad('steel', *pts, (0, 0, 1))
                     self.ramp_visual(c, P, s0, s1, half, za, zc)
                     continue
-                top_mat = 'stair' if c['kind'] == 'stairs' else 'steel'
+                depth = (z - min(zb, z) + .3) if not esc else .4
                 for m in (self.visual, self.lod1, self.coll):
-                    m.prism(top_mat, q, min(zb, z) - .3, z)
+                    m.prism(top_mat, q, z - depth, z)
                 self.walk.horizontal(top_mat, q, z, True)
-            # Side walls (guards and enclosure) and the soffit above, from the lower floor to the upper ceiling.
-            ztop_ceiling = c['z_top'] + RULES['soffit_clear_m'] + .4
-            for side in (-1, 1):
-                wall = Polygon([P(s_top, side * half), P(s_bot, side * half), P(s_bot, side * (half + .15)), P(s_top, side * (half + .15))])
-                for m in (self.visual, self.lod1, self.coll):
-                    m.prism('wall_tile', wall, zb - .3, ztop_ceiling)
-                for (s0, s1, za, zc) in ((s_top, s_bot, c['z_top'], c['z_bot']),):
-                    rail_a, rail_b = P(s0, side * (half - .05)), P(s1, side * (half - .05))
-                    self.visual.tris('steel', self.rail_tris(rail_a, rail_b, za + RULES['handrail_m'], zc + RULES['handrail_m']))
-            soffit = [(*P(s_top, -half - .15), c['z_top'] + RULES['soffit_clear_m'] + .4), (*P(s_bot, -half - .15), c['z_bot'] + RULES['soffit_clear_m']),
-                      (*P(s_bot, half + .15), c['z_bot'] + RULES['soffit_clear_m']), (*P(s_top, half + .15), c['z_top'] + RULES['soffit_clear_m'] + .4)]
-            for m in (self.visual, self.lod1, self.coll):
-                m.quad('ceiling', *soffit, (0, 0, -1))
+                if not esc and i + 1 < len(prof) and prof[i + 1][0] == 'tread':
+                    self.visual.prism('nosing', span(s1 - F['nosing_m'], s1 + .02, half), z - .03, z + .004)
+            # The shaft between the lower ceiling and the upper floor: side walls and a soffit at headroom over the line.
+            if shaft:
+                for side in (-1, 1):
+                    wall = Polygon([P(s_top, side * half), P(s_lo1, side * half), P(s_lo1, side * (half + .15)), P(s_top, side * (half + .15))])
+                    for m in (self.visual, self.lod1, self.coll):
+                        m.prism('wall_tile', wall, zc_b - .02, zt)
+                self.visual.prism('wall_tile', span(s_top - .15, s_top, half + .15), zc_b - .02, zt - RULES['slab_m'])
+                sof = lambda s: min(zt - RULES['slab_m'], max(zc_b, zl(s) + RULES['soffit_clear_m']))
+                pts = sorted({s_up, s_lo1} | {k[0] for k in K if s_up < k[0] < s_lo1})
+                for s0, s1 in zip(pts[:-1], pts[1:]):
+                    quad = [(*P(s0, -half - .15), sof(s0)), (*P(s1, -half - .15), sof(s1)), (*P(s1, half + .15), sof(s1)), (*P(s0, half + .15), sof(s0))]
+                    for m in (self.visual, self.lod1, self.coll):
+                        m.quad('ceiling', *quad, (0, 0, -1))
+                if s_lo1 > s_up + 1:
+                    path = [(*P(s), sof(s) - .06) for s in pts]
+                    self.visual.sweep('luminaire', path, [(-.08, -.05), (.08, -.05), (.08, 0.), (-.08, 0.)])
+                    self.visual.sweep('diffuser', [(x, y, z - .051) for x, y, z in path], [(-.065, -.004), (.065, -.004), (.065, 0.), (-.065, 0.)], caps=False)
+                    self.lights.append({'id': f"{c['src']['osm']}-strip", 'kind': 'strip', 'space': c['src']['osm'],
+                                        'from_enu_m': [*map(lambda v: round(float(v), 2), P(s_up)), round(sof(s_up) - .14, 2)],
+                                        'to_enu_m': [*map(lambda v: round(float(v), 2), P(s_lo1)), round(sof(s_lo1) - .14, 2)],
+                                        'direction': [0, 0, -1], 'intensity': 'medium', 'colour_temperature_k': 4000})
+            if esc:
+                E = F['escalator_m']
+                for side in (-1, 1):
+                    o = side * half
+                    fitout.side_solid(self.visual, 'escalator', P, K, .15, run - .15, o + side * .02, o + side * .05, lambda s: zl(s) - .1, lambda s: zl(s) + E['balustrade'])
+                    fitout.side_solid(self.coll, 'escalator', P, K, .15, run - .15, o + side * .02, o + side * .05, lambda s: zl(s) - .1, lambda s: zl(s) + E['balustrade'])
+                    fitout.side_solid(self.lod1, 'escalator', P, K, .15, run - .15, o + side * .02, o + side * .05, lambda s: zl(s) - .1, lambda s: zl(s) + E['balustrade'])
+                    fitout.side_solid(self.visual, 'escalator', P, K, s_top, s_bot, o + side * .05, o + side * .16, lambda s: zl(s) - E['truss'], lambda s: zl(s) - .1)
+                    fitout.newel_rail(self, P, K, .15, run - .15, o + side * .035, E['balustrade'] + .02, E['newel_radius'])
+                pts = sorted({s_top, s_bot} | {k[0] for k in K if s_top < k[0] < s_bot})
+                for s0, s1 in zip(pts[:-1], pts[1:]):
+                    quad = [(*P(s0, -half - .16), zl(s0) - E['truss']), (*P(s1, -half - .16), zl(s1) - E['truss']),
+                            (*P(s1, half + .16), zl(s1) - E['truss']), (*P(s0, half + .16), zl(s0) - E['truss'])]
+                    self.visual.quad('escalator', *quad, (0, 0, -1)); self.lod1.quad('escalator', *quad, (0, 0, -1))
+                for s0, z in ((s_top - E['comb'], zt), (s_bot, zb)):
+                    self.visual.prism('comb', span(s0, s0 + E['comb'], half), z, z + .012, bottom=False)
+            else:
+                for side in (-1, 1):
+                    o0, o1 = side * half, side * (half + .15)
+                    for m in (self.visual, self.lod1, self.coll):
+                        fitout.side_solid(m, 'wall_tile', P, K, 0., run, o0, o1, lambda s: zb - .3, lambda s: zl(s) + RULES['guard_m'] - .05)
+                    fitout.side_solid(self.visual, 'coping', P, K, 0., run, side * (half - .02), side * (half + .17), lambda s: zl(s) + RULES['guard_m'] - .05, lambda s: zl(s) + RULES['guard_m'])
+                    fitout.handrail(self, P, K, s_top - F['handrail_extension_m'], s_bot + F['handrail_extension_m'], side * (half - .07), RULES['handrail_m'], brackets=side * half)
+                if c['width'] >= 2.4:
+                    fitout.handrail(self, P, K, s_top - F['handrail_extension_m'], s_bot + F['handrail_extension_m'], 0., RULES['handrail_m'])
+                    for k in range(int((s_bot - s_top) / F['handrail_bracket_pitch_m']) + 1):
+                        s = s_top + .3 + k * F['handrail_bracket_pitch_m']
+                        if s < s_bot:
+                            fitout.box3(self.visual, 'steel', P(s), u, .04, .04, zl(s), zl(s) + RULES['handrail_m'])
+            # Guards round the well on the three sides no one steps off; at the street, stone parapets.
+            o = half + .2
+            for g0, g1 in ((P(s_top, -o), P(s_up, -o)), (P(s_top, o), P(s_up, o)), (P(s_up + .05, -o), P(s_up + .05, o))):
+                fitout.guard(self, g0, g1, zt, solid_mat='parapet' if top_lv == 0. else None)
             self.features.append({'type': 'Feature', 'geometry': mapping(LineString([P(0), P(run)])), 'properties': {
                 'feature': 'connector', 'kind': c['kind'], 'levels': c['levels'], 'top_m': round(c['z_top'], 2), 'bottom_m': round(c['z_bot'], 2),
-                'rise_m': round(c['z_top'] - c['z_bot'], 2), 'run_m': round(run, 2), 'width_m': round(c['width'], 2),
+                'rise_m': round(c['z_top'] - c['z_bot'], 2), 'run_m': round(run, 2), 'width_m': round(c['width'], 2), 'open_run_m': round(s_up, 2),
                 **({'riser_m': round(c['riser'], 3), 'tread_m': c['tread'], 'risers': c['risers']} if c['kind'] == 'stairs' else
                    {'incline_degrees': RULES['escalator_incline_degrees'], 'visible_riser_m': RULES['escalator_visible_riser_m']}),
                 'source': c['src']['osm']}})
             if c['kind'] == 'stairs':
                 self.stairs_checked.append((c['riser'], c['tread']))
-            self.lights.append({'id': f"{c['src']['osm']}-strip", 'kind': 'strip', 'space': c['src']['osm'],
-                                'from_enu_m': [*map(lambda v: round(float(v), 2), P(s_top)), round(c['z_top'] + RULES['soffit_clear_m'] + .3, 2)],
-                                'to_enu_m': [*map(lambda v: round(float(v), 2), P(s_bot)), round(c['z_bot'] + RULES['soffit_clear_m'] - .1, 2)],
-                                'direction': [0, 0, -1], 'intensity': 'medium', 'colour_temperature_k': 4000})
 
     @staticmethod
     def rail_tris(a, b, za, zb, r=.025):
@@ -359,21 +478,15 @@ class Interior:
         return pts
 
     def ramp_visual(self, c, P, s0, s1, half, za, zc):
-        """An escalator's visible steps (risers on the incline) over a solid incline; the walkable surface is the incline."""
-        tan = math.tan(math.radians(RULES['escalator_incline_degrees']))
+        """An escalator's visible steps on the incline, each with its yellow nose; the walkable surface is the incline."""
         r = RULES['escalator_visible_riser_m']
         n = max(1, int((za - zc) / r))
-        tread = (s1 - s0) / n
+        tread, dz = (s1 - s0) / n, (za - zc) / n
         for k in range(n):
             sa, sb = s0 + k * tread, s0 + (k + 1) * tread
-            z = za - k * (za - zc) / n
-            step = Polygon([P(sa, -half + .05), P(sb, -half + .05), P(sb, half - .05), P(sa, half - .05)])
-            self.visual.prism('steel', step, z - (za - zc) / n - .05, z - (za - zc) / n)
-        under = [(*P(s0, -half), za - .3), (*P(s1, -half), zc - .3), (*P(s1, half), zc - .3), (*P(s0, half), za - .3)]
-        self.visual.quad('steel', *under, (0, 0, -1)); self.lod1.quad('steel', *under, (0, 0, -1))
-        for side in (-1, 1):
-            g = [(*P(s0, side * (half + .02)), za), (*P(s1, side * (half + .02)), zc), (*P(s1, side * (half + .02)), zc + 1.0), (*P(s0, side * (half + .02)), za + 1.0)]
-            self.visual.quad('glass', *g, (0, 0, 0))
+            z = za - (k + 1) * dz
+            self.visual.prism('escalator_step', Polygon([P(sa, -half + .02), P(sb, -half + .02), P(sb, half - .02), P(sa, half - .02)]), z - .05, z, bottom=False)
+            self.visual.prism('step_edge', Polygon([P(sb - .04, -half + .02), P(sb, -half + .02), P(sb, half - .02), P(sb - .04, half - .02)]), z, z + .002, bottom=False)
 
     # ----------------------------------------------------------------------------------- landings the map leaves off its floors
     def landings(self, link_m=12.):
@@ -387,18 +500,18 @@ class Interior:
                 centre = g.centroid if g.geom_type != 'Point' else g
                 shaft = centre.buffer(RULES['lift_shaft_m'] / 2 + 1.2, cap_style='square')    # the shaft and an apron at its door
                 for q in c['levels']:
-                    if q in self.floor and self.floor[q].distance(centre) > RULES['lift_shaft_m'] / 2 + .3:
+                    if q in self.floor and self.mapped_floor[q].distance(centre) > RULES['lift_shaft_m'] / 2 + .3:
                         pads.setdefault(q, []).append(shaft)
                 continue
             for q, pt in ((c['levels'][1], c['top_point']), (c['levels'][0], c['bottom_point'])):
-                if q not in self.floor or self.floor[q].distance(Point(pt)) <= .3:
+                if q not in self.floor or self.mapped_floor[q].distance(Point(pt)) <= .3:
                     continue
                 u = c['down']; w = np.array([-u[1], u[0]]) * (c['width'] / 2 + .6)
                 a, b = np.asarray(pt) - u * 1.8, np.asarray(pt) + u * 1.8
                 pads.setdefault(q, []).append(Polygon([a - w, b - w, b + w, a + w]))
         for q, ps in pads.items():
             for pad in polygons(unary_union(ps)):
-                fl = self.floor[q]
+                fl = self.mapped_floor[q]
                 gap = fl.distance(pad)
                 parts = [('stair', pad, 'rule: a landing the map leaves off its floor')]
                 if 0 < gap <= link_m:
@@ -411,7 +524,7 @@ class Interior:
                     k = len([s for s in self.space if s['id'].startswith('rule/')])
                     self.space.append({'id': f'rule/landing-{q:g}-{k}', 'level': q, 'kind': kind, 'access': None, 'geometry': g,
                                        'floor_m': self.z[q], 'ceiling_m': self.z[q] + CEILING(kind), 'source': src})
-            self.floor[q] = unary_union([s['geometry'] for s in self.space if s['level'] == q]).buffer(.02).buffer(-.02)
+            self.floor[q] = self.level_floor(q)
 
     # ----------------------------------------------------------------------------------- lifts
     def build_lifts(self):
@@ -451,61 +564,144 @@ class Interior:
 
     # ----------------------------------------------------------------------------------- walls, floors, ceilings
     def build_levels(self):
+        F = fitout.FIT
         self.obstacles = {q: [] for q in self.floor}
+        self.columns = {}
         for q, fl in self.floor.items():
             z = self.z[q]
             sp = [s for s in self.space if s['level'] == q]
             ceil_h = max(CEILING(s['kind']) for s in sp)
+            zc = z + ceil_h
             beds = self.trackbeds.get(q, [])
-            bed = unary_union([b for _, _, b in beds]) if beds else None
-            whole = unary_union([fl] + ([bed] if bed is not None else []))
+            bed = unary_union([b for _, _, b, _, _ in beds]) if beds else None
+            whole = unary_union([fl] + ([bed] if bed is not None else [])).buffer(.01, join_style='mitre').buffer(-.01, join_style='mitre')
             holes = unary_union(self.holes.get(q, [])) if self.holes.get(q) else None
             floor_g = fl.difference(holes) if holes is not None else fl
-            for s in sp:
-                mat = 'platform_floor' if s['kind'] == 'platform' else 'floor_terrazzo'
-                g = s['geometry'].intersection(floor_g)
+            for g0, kind in [(s['geometry'], s['kind']) for s in sp] + self.fills.get(q, []):
+                mat = 'brick_paver' if kind == 'platform' else 'floor_terrazzo'
+                g = g0.intersection(floor_g)
                 for m in (self.visual, self.lod1):
                     m.horizontal(mat, g, z, True)
                 self.walk.horizontal(mat, g, z, True)
                 self.coll.horizontal(mat, g, z, True)        # collision needs the floor's top face only
+            tor = z - RULES['platform_above_rail_m']
+            zs = tor - F['rail_height_m'] - F['plinth_m'][1]
+            z0 = zs if bed is not None else z
             if bed is not None:
-                zb = z - RULES['platform_above_rail_m']
                 for m in (self.visual, self.lod1, self.coll):
-                    m.horizontal('concrete', bed, zb, True)
-                    m.sides('concrete', bed, zb, z, outward=False)
-                self.walk.horizontal('concrete', bed, zb, True)
-                for t, line, b in beds:
-                    gauge = RULES['gauge_m']['BART'] if 'subway' == t['tags'].get('railway') else RULES['gauge_m']['default']
-                    for off in (-gauge / 2, gauge / 2):
-                        rail = line.parallel_offset(off, 'left') if off > 0 else line.parallel_offset(-off, 'right')
-                        for part in getattr(rail, 'geoms', [rail]):
-                            if part.length > 1:
-                                self.visual.prism('rail', strip(part, .07), zb, zb + .15)
+                    m.horizontal('concrete', bed, zs, True)
+                    m.sides('trackwall_dark', bed, zs, z, outward=False)
+                self.walk.horizontal('concrete', bed, zs, True)
+                plats = unary_union([s['geometry'] for s in sp if s['kind'] == 'platform'])
+                for t, line, b, half, away in beds:
+                    heavy = t['tags'].get('railway') == 'subway'
+                    gauge = RULES['gauge_m']['BART'] if heavy else RULES['gauge_m']['default']
+                    fitout.track(self, t, line, gauge, tor, zs, away, zc, 'third_rail' if heavy else 'contact_wire')
                     self.features.append({'type': 'Feature', 'geometry': mapping(line), 'properties': {
-                        'feature': 'track', 'level': q, 'rail_m': round(zb, 2), 'gauge_m': gauge, 'source': t['osm']}})
-                # The tactile strip along each platform edge over a trackbed.
+                        'feature': 'track', 'level': q, 'rail_m': round(tor, 2), 'gauge_m': gauge, 'traction': 'third rail' if heavy else 'overhead wire',
+                        'source': t['osm']}})
+                    # A luminaire line over the trackway near its wall, lighting the track wall and the trains' sides.
+                    lum = fitout.offset_line(line, away * (half - .8))
+                    if lum is not None and lum.length > 8:
+                        part = substring(lum, 2., lum.length - 2.)
+                        zl = fitout.luminaire(self, part, zc)
+                        near = min((s for s in sp if s['kind'] == 'platform'), key=lambda s: s['geometry'].distance(line))
+                        (x0, y0), (x1, y1) = part.coords[0], part.coords[-1]
+                        self.lights.append({'id': f"{t['osm']}-trackway", 'kind': 'ceiling_line', 'space': near['id'],
+                                            'from_enu_m': [round(x0, 2), round(y0, 2), round(zl, 2)], 'to_enu_m': [round(x1, 2), round(y1, 2), round(zl, 2)],
+                                            'direction': [0, 0, -1], 'intensity': 'medium', 'colour_temperature_k': 4000})
+                    # Framed blank panels on the wall across the trackway, clear of the tunnel mouths.
+                    far = fitout.offset_line(line, away * half)
+                    if far is not None and far.length > 12:
+                        fitout.wall_panels(self, substring(far, 3., far.length - 3.), -away * np.array([-unit(line.coords[0], line.coords[-1])[1], unit(line.coords[0], line.coords[-1])[0]]), z)
                 for s in sp:
                     if s['kind'] != 'platform':
                         continue
                     edge = s['geometry'].boundary.intersection(bed.buffer(.3))
                     if not edge.is_empty:
                         band = edge.buffer(RULES['platform_edge_strip_m'], cap_style='flat').intersection(s['geometry'])
-                        self.visual.horizontal('tactile', band, z + .005, True)
-            # Perimeter walls round the level's spaces (and trackbeds), with openings where entries and connectors meet them.
+                        self.visual.prism('tactile', band, z, z + .006, bottom=False)
+                        fitout.platform_edge(self, edge, s['geometry'], z)
+                for end, out, half, t, away in self.tunnel_ends.get(q, []):
+                    heavy = t['tags'].get('railway') == 'subway'
+                    fitout.tunnel(self, end, out, half, zs, tor, RULES['gauge_m']['BART'] if heavy else RULES['gauge_m']['default'],
+                                  'third_rail' if heavy else 'contact_wire', away)
+            # Perimeter walls round the level's spaces and trackbeds, open where entries, connectors and tunnels meet
+            # them; finished in layers (tile, band, plaster; beside the tracks dark, light, two stripes).
             band = whole.buffer(RULES['wall_m'], join_style='mitre').difference(whole)
             cut = self.openings_at(q, whole)
+            mouths = [fitout.rect(np.asarray(e) + np.asarray(o) * RULES['wall_m'] / 2, o, RULES['wall_m'] + .6, 2 * h - .02)
+                      for e, o, h, t, aw in self.tunnel_ends.get(q, [])]
+            mouth = unary_union(mouths) if mouths else None
             wall = band.difference(cut) if cut is not None else band
-            zc = z + ceil_h
-            for m in (self.visual, self.lod1, self.coll):
-                m.prism('wall_tile', wall, z - (RULES['platform_above_rail_m'] if bed is not None else 0), zc)
-                if cut is not None:
-                    m.prism('wall_tile', band.intersection(cut), z + RULES['door_clear_height_m'] + .4, zc)
+            wall = wall.difference(mouth) if mouth is not None else wall
+            track_wall = wall.intersection(bed.buffer(RULES['wall_m'] + .1)) if bed is not None else None
+            station_wall = wall.difference(track_wall) if track_wall is not None else wall
+            fitout.wall_layers(self, station_wall, z0, z, zc)
+            if track_wall is not None:
+                fitout.wall_layers(self, track_wall, zs, z, zc, track=True)
+            for m in (self.lod1, self.coll):
+                m.prism('wall_tile', wall, z0, zc)
+            if cut is not None:
+                lintel = band.intersection(cut)
+                fitout.wall_layers(self, lintel, z + RULES['door_clear_height_m'] + .4, z, zc)
+                for m in (self.lod1, self.coll):
+                    m.prism('wall_tile', lintel, z + RULES['door_clear_height_m'] + .4, zc)
+            if mouth is not None:
+                over = band.intersection(mouth)
+                fitout.wall_layers(self, over, tor + F['tunnel_m']['above_rail'], z, zc, track=True)
+                for m in (self.lod1, self.coll):
+                    m.prism('wall_tile', over, tor + F['tunnel_m']['above_rail'], zc)
             self.obstacles[q].append(wall)
-            # Ceilings, open over stairwells rising from this level.
+            keep = [g for g in (cut.buffer(.1) if cut is not None else None, bed.buffer(RULES['wall_m'] + .2) if bed is not None else None) if g is not None]
+            keep_out = unary_union(keep) if keep else None
+            fitout.wall_trim(self, whole, keep_out, z, zc)
+            # Ceilings, open over stairwells rising from this level; beams across every space but rooms (a platform's
+            # run on over its trackways); columns on wide platforms.
             cholds = self.holes.get(('ceiling', q), [])
             ceil_g = whole.difference(unary_union(cholds)) if cholds else whole
             for m in (self.visual, self.lod1, self.coll):
                 m.horizontal('ceiling', ceil_g, zc, False)
+            clear = unary_union([c['footprint'] for c in self.conn if c['kind'] != 'lift' and q in c['levels']] +
+                                [l['shaft'].buffer(1.) for l in getattr(self, 'lifts', []) if q in l['levels']] +
+                                ([holes] if holes is not None else []))
+            # A platform as people see it: OSM often maps an island platform as one half per track, so the halves that meet
+            # make one island with one grid of beams, columns and signs.
+            plat_geoms = [s['geometry'] for s in sp if s['kind'] == 'platform']
+            islands = polygons(unary_union(plat_geoms).buffer(.05, join_style='mitre').buffer(-.05, join_style='mitre')) if plat_geoms else []
+            self.columns[q] = []
+            for g in islands:
+                c, u, L, W = oriented_axes(g)
+                fitout.beams(self, (g.union(bed) if bed is not None else g).intersection(ceil_g), c, u, L, W, zc)
+                pts = fitout.column_points(g, c, u, L, W, None if clear.is_empty else clear)
+                for p in pts:
+                    fitout.column(self, p, z, zc)
+                    self.obstacles[q].append(Point(p).buffer(F['column_radius_m'] + .04))
+                    self.features.append({'type': 'Feature', 'geometry': mapping(Point(p)), 'properties': {
+                        'feature': 'column', 'level': q, 'radius_m': F['column_radius_m'],
+                        'source': 'rule: columns every 9 m along platforms 6 m wide or more (one row, two from 11 m)'}})
+                self.columns[q] += pts
+                for k in range(-int(L / 2 / F['sign_m']['platform_pitch']) - 1, int(L / 2 / F['sign_m']['platform_pitch']) + 2):
+                    p = c + u * (k * F['sign_m']['platform_pitch'] + 6.)
+                    if g.buffer(-2.).contains(Point(p)) and (clear.is_empty or clear.distance(Point(p)) > 1.5):
+                        fitout.hanging_sign(self, p, u, z, zc)
+            for s in sp:
+                if s['kind'] in ('room', 'platform') or s['geometry'].area < 15:
+                    continue
+                c, u, L, W = oriented_axes(s['geometry'])
+                fitout.beams(self, s['geometry'].intersection(ceil_g), c, u, L, W, zc)
+                if s['kind'] == 'corridor' and L >= 12:
+                    for k in range(-int(L / 2 / F['sign_m']['corridor_pitch']), int(L / 2 / F['sign_m']['corridor_pitch']) + 1):
+                        p = c + u * k * F['sign_m']['corridor_pitch']
+                        if s['geometry'].buffer(-1.).contains(Point(p)) and (clear.is_empty or clear.distance(Point(p)) > 1.5):
+                            fitout.hanging_sign(self, p, u, z, zc)
+                    w = np.array([-u[1], u[0]])
+                    for side in (-1, 1):
+                        line = LineString([c - u * (L / 2 - 2) + w * side * W / 2, c + u * (L / 2 - 2) + w * side * W / 2])
+                        on = line.intersection(wall.buffer(.12))
+                        for part in getattr(on, 'geoms', [on]):
+                            if part.geom_type == 'LineString' and part.length > 4:
+                                fitout.wall_panels(self, part, -w * side, z, margin=.5)
             # Partitions round rooms, with one door each on the longest edge shared with a corridor or hall.
             self.partitions(q, sp, z)
             # Mapped walls and barriers on this level.
@@ -573,8 +769,10 @@ class Interior:
             line = b['geometry']
             if b['kind'] == 'wall':
                 g = strip(line, RULES['wall_m'])
-                for m in (self.visual, self.lod1, self.coll):
-                    m.prism('wall_tile', g, z - (RULES['platform_above_rail_m'] if self.trackbeds.get(q) else 0), zc)
+                z0 = z - (RULES['platform_above_rail_m'] + fitout.FIT['rail_height_m'] + fitout.FIT['plinth_m'][1] if self.trackbeds.get(q) else 0)
+                fitout.wall_layers(self, g, z0, z, zc)
+                for m in (self.lod1, self.coll):
+                    m.prism('wall_tile', g, z0, zc)
                 self.obstacles[q].append(g)
             elif b['kind'] == 'fare_gates':
                 n = max(1, int(line.length / RULES['fare_gate_pitch_m']))
@@ -582,24 +780,23 @@ class Interior:
                     p = line.interpolate(k / n, normalized=True)
                     u = unit(line.interpolate(max(0, k / n - .01), normalized=True).coords[0], line.interpolate(min(1, k / n + .01), normalized=True).coords[0])
                     w = np.array([-u[1], u[0]])
-                    a, b2 = np.asarray(p.coords[0]) - w * .7, np.asarray(p.coords[0]) + w * .7
-                    cab = strip(LineString([a, b2]), .22)
-                    for m in (self.visual, self.lod1, self.coll):
-                        m.prism('steel', cab, z, z + 1.0)
-                    self.obstacles[q].append(cab)
+                    fitout.fare_gate_cabinet(self, np.asarray(p.coords[0]), w, z)
+                    self.obstacles[q].append(fitout.rect(p.coords[0], w, fitout.FIT['fare_gate_m']['length'], fitout.FIT['fare_gate_m']['width']))
                     if k < n:
                         nxt = line.interpolate((k + 1) / n, normalized=True)
                         mid = LineString([p, nxt]).interpolate(.5, normalized=True)
-                        paddle = strip(LineString([np.asarray(mid.coords[0]) - u * .3, np.asarray(mid.coords[0]) + u * .3]), .03)
-                        self.visual.prism('glass', paddle, z + .55, z + 1.0)
+                        for side in (-1, 1):
+                            paddle = strip(LineString([np.asarray(mid.coords[0]) + u * side * .06, np.asarray(mid.coords[0]) + u * side * .3]), .02)
+                            self.visual.prism('glass', paddle, z + .45, z + .95)
                 c = line.interpolate(.5, normalized=True)
                 d = unit(line.coords[0], line.coords[-1])
-                panel = strip(LineString([np.asarray(c.coords[0]) - d * 1.2, np.asarray(c.coords[0]) + d * 1.2]), .08)
-                self.visual.prism('sign_blank', panel, min(zc - .3, z + 2.9), min(zc - .3, z + 2.9) + .45)
-                self.lights.append({'id': f"{b['osm']}-sign", 'kind': 'sign_glow', 'space': b['osm'], 'at_enu_m': [round(c.x, 2), round(c.y, 2), round(min(zc - .3, z + 2.9) + .22, 2)],
+                fitout.hanging_sign(self, np.asarray(c.coords[0]), np.array([-d[1], d[0]]), z, zc)
+                zs = z + fitout.FIT['sign_m']['bottom'] + fitout.FIT['sign_m']['size'][1] / 2
+                self.lights.append({'id': f"{b['osm']}-sign", 'kind': 'sign_glow', 'space': b['osm'], 'at_enu_m': [round(c.x, 2), round(c.y, 2), round(zs, 2)],
                                     'direction': [0, 0, 0], 'intensity': 'low', 'colour_temperature_k': 5000})
                 self.features.append({'type': 'Feature', 'geometry': mapping(line), 'properties': {
-                    'feature': 'fare_gates', 'level': q, 'network': b['tags'].get('network'), 'height_m': 1.0, 'paddles_m': [.55, 1.0], 'source': b['osm']}})
+                    'feature': 'fare_gates', 'level': q, 'network': b['tags'].get('network'), 'height_m': fitout.FIT['fare_gate_m']['height'],
+                    'paddles_m': [.45, .95], 'source': b['osm']}})
             elif b['kind'] in ('fence', 'handrail'):
                 g = strip(line, .06)
                 for m in (self.visual, self.lod1, self.coll):
@@ -607,12 +804,14 @@ class Interior:
                 self.obstacles[q].append(g)
 
     def space_lights(self, s, zc):
+        """Light fittings as meshes with their anchors: linear luminaires on rods under the beams along a space (rows
+        3.5 m apart), a pendant in a room."""
         c, u, L, W = oriented_axes(s['geometry'])
         w = np.array([-u[1], u[0]])
-        kind = 'pendant' if s['kind'] == 'room' else 'ceiling_line'
-        if kind == 'pendant':
+        if s['kind'] == 'room':
             p = s['geometry'].representative_point()
-            self.lights.append({'id': f"{s['id']}-pendant", 'kind': 'pendant', 'space': s['id'], 'at_enu_m': [round(p.x, 2), round(p.y, 2), round(zc - .6, 2)],
+            zl = fitout.pendant(self, (p.x, p.y), zc)
+            self.lights.append({'id': f"{s['id']}-pendant", 'kind': 'pendant', 'space': s['id'], 'at_enu_m': [round(p.x, 2), round(p.y, 2), round(zl, 2)],
                                 'direction': [0, 0, -1], 'intensity': 'low', 'colour_temperature_k': 3000})
             return
         n = max(1, int(W / RULES['light_spacing_m']))
@@ -621,11 +820,11 @@ class Interior:
             line = LineString([c + u * (L / 2 - 1) + w * off, c - u * (L / 2 - 1) + w * off]).intersection(s['geometry'].buffer(-.5))
             for part in getattr(line, 'geoms', [line]):
                 if part.geom_type == 'LineString' and part.length > 2:
+                    zl = fitout.luminaire(self, part, zc, beams_below=s['geometry'].area >= 15)
                     (x0, y0), (x1, y1) = part.coords[0], part.coords[-1]
-                    self.lights.append({'id': f"{s['id']}-line{k}", 'kind': 'ceiling_line', 'space': s['id'], 'from_enu_m': [round(x0, 2), round(y0, 2), round(zc - .05, 2)],
-                                        'to_enu_m': [round(x1, 2), round(y1, 2), round(zc - .05, 2)], 'direction': [0, 0, -1], 'intensity': 'medium',
+                    self.lights.append({'id': f"{s['id']}-line{k}", 'kind': 'ceiling_line', 'space': s['id'], 'from_enu_m': [round(x0, 2), round(y0, 2), round(zl, 2)],
+                                        'to_enu_m': [round(x1, 2), round(y1, 2), round(zl, 2)], 'direction': [0, 0, -1], 'intensity': 'medium',
                                         'colour_temperature_k': 4000})
-                    self.visual.prism('sign_blank', strip(part, .12), zc - .06, zc)
 
     # ----------------------------------------------------------------------------------- entries and fittings
     def find_entries(self):
@@ -671,7 +870,9 @@ class Interior:
                  'outside': [*out, c['z_top']], 'inside': [*(a + u * .5), c['z_top']], 'width': c['width'],
                  'source': ' + '.join([c['src']['osm']] + [o['osm'] for o in c.get('entrances', [])])}
             self.entry_points.setdefault('street', []).append(e)
-            self.cuts.append({'type': 'Feature', 'geometry': mapping(c['footprint'].buffer(.3, join_style='mitre')), 'properties': {
+            open_part = Polygon([a - np.array([-u[1], u[0]]) * (c['width'] / 2 + .15), a + u * c['open_run_m'] - np.array([-u[1], u[0]]) * (c['width'] / 2 + .15),
+                                 a + u * c['open_run_m'] + np.array([-u[1], u[0]]) * (c['width'] / 2 + .15), a + np.array([-u[1], u[0]]) * (c['width'] / 2 + .15)])
+            self.cuts.append({'type': 'Feature', 'geometry': mapping(open_part.buffer(.35, join_style='mitre')), 'properties': {
                 'id': e['id'], 'kind': 'ground_opening', 'top_m': round(c['z_top'], 2), 'source': c['src']['osm']}})
         for l in getattr(self, 'lifts', []):
             if 0. in l['levels']:
@@ -682,6 +883,8 @@ class Interior:
                 self.entry_points.setdefault('street', []).append(e)
 
     def fittings(self):
+        """Mapped fittings as props (ticket machines, kiosks, boards) and benches and bins on the platforms between the
+        columns (street-library assets)."""
         for f in self.d['fittings']:
             lv = f['levels']
             q = lv[0] if lv and lv[0] in self.floor else None
@@ -695,29 +898,31 @@ class Interior:
             edge = nearest_points(self.floor[q].exterior if self.floor[q].geom_type == 'Polygon' else self.floor[q].boundary, p)[0]
             u = unit(edge.coords[0], p.coords[0]) if edge.distance(p) > .05 else np.array([1., 0.])
             w = np.array([-u[1], u[0]])
-            if t.get('amenity') == 'vending_machine':
-                size, h, mat = (.6, .9), 1.9, 'machine'
-            elif t.get('information') == 'office' or t.get('amenity') == 'police':
+            c = np.asarray(p.coords[0])
+            if t.get('information') == 'office' or t.get('amenity') == 'police':
                 size, h, mat = (2.0, 2.5), 2.5, 'kiosk'
+                fitout.kiosk(self, c, u, z, size, h, vis=self.props)
             elif t.get('information') in ('map', 'board'):
                 size, h, mat = (.15, 1.2), 2.0, 'sign_blank'
+                fitout.board(self, c, u, z, vis=self.props)
             else:
-                size, h, mat = (.5, .6), 1.6, 'machine'
-            c = np.asarray(p.coords[0])
+                size, h, mat = (.6, .9), 1.92, 'machine'
+                fitout.ticket_machine(self, c, u, z, vis=self.props)
             fp = Polygon([c - u * size[0] / 2 - w * size[1] / 2, c + u * size[0] / 2 - w * size[1] / 2, c + u * size[0] / 2 + w * size[1] / 2, c - u * size[0] / 2 + w * size[1] / 2])
-            for m in (self.props, self.visual, self.coll):
-                m.prism(mat, fp, z, z + h)
             self.obstacles[q].append(fp)
             self.features.append({'type': 'Feature', 'geometry': mapping(fp), 'properties': {'feature': 'fitting', 'kind': mat, 'level': q, 'height_m': h, 'source': f['osm']}})
-        # Benches and bins along each platform's middle, every 18 m: street-library assets.
+        # Benches and bins along each platform's middle every 18 m, half a bay from the columns: street-library assets.
         for s in self.space:
             if s['kind'] != 'platform':
                 continue
             c, u, L, W = oriented_axes(s['geometry'])
             yaw = math.degrees(math.atan2(u[1], u[0]))
+            cols = [Point(p) for p in getattr(self, 'columns', {}).get(s['level'], [])]
             for k in range(1, int(L / 18) + 1):
                 p = c + u * (k * 18 - L / 2)
-                if not s['geometry'].buffer(-1.2).contains(Point(p)):
+                if cols and min(Point(p).distance(q) for q in cols) < 2.5:
+                    p = p + u * fitout.FIT['column_spacing_m'] / 2
+                if not s['geometry'].buffer(-1.2).contains(Point(p)) or (cols and min(Point(p).distance(q) for q in cols) < 2.5):
                     continue
                 for asset, off in (('bench', 0.), ('litter_bin', 1.6)):
                     q = p + u * off
