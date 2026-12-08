@@ -51,15 +51,19 @@ chunks given (`from` and `to` as latitude, longitude and metres above sea level,
 camera is never put below the terrain; `overlook: true` for a camera over open ground).
 
 The Tahoe-Yosemite config has these views, each checked for a clear line over the DEM:
-- **Yosemite:** Tunnel View, Glacier Point and El Capitan Meadow.
+- **Yosemite:** Tunnel View, Glacier Point, and El Capitan across the valley from the tip of Taft Point.
 - **Tahoe:**
   - Emerald Bay from Inspiration Point;
-  - Tahoe City from the slope above it (west-north-west of the town);
+  - Tahoe City from the slope above it (west-north-west of the town), the camera 12 m up;
   - South Lake Tahoe from Heavenly's open slopes above Ski Run Boulevard, towards Mount Tallac;
   - Heavenly's ridge above Stateline.
 
-All but El Capitan Meadow are overlooks. Their cameras stand at OpenStreetMap viewpoints, or where 3DEP's heights and
-LANDFIRE's canopy leave the eye 30 m or more over the ground ahead and the lines to the town and the lake open. A render of Tahoe's chunks leaves Yosemite's views out and says so; with no view on the
+All are overlooks. Their cameras stand at OpenStreetMap viewpoints, or where 3DEP's heights and the trees drawn leave
+the eye 30 m or more over the ground ahead and the lines to the town, the lake or the face open. The trees drawn are
+the street library's large pine scaled to each tree's height, so their crowns reach about a third of that height from
+the trunk, wider than LANDFIRE's crown; a camera on a forested slope sees over them only from some metres up (Tahoe
+City's is 12 m up). A camera at a cliff's lip is checked for ground beside it that rises into the frame: at 7.8 m a
+rock a few tens of metres away renders as a flat wall. A render of Tahoe's chunks leaves Yosemite's views out and says so; with no view on the
 chunks it renders two aerials. `renders/region/render.json` lists the views rendered and left out (and why), the trees
 drawn and any not drawn. Trees are street-library models: when the workspace has no street library
 (`paths.street-library` in `citybuild.json`) or it lacks the tree models, the command warns before and after the render,

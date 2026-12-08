@@ -226,18 +226,20 @@
         "overlook": true
       },
       {
-        "name": "el-capitan-meadow",
+        "name": "taft-point",
         "from": [
-          37.72478,
-          -119.63994
+          37.71322,
+          -119.60572
         ],
         "above_ground_m": 1.7,
         "to": [
-          37.7335,
-          -119.6372,
-          1750
+          37.73423,
+          -119.63224,
+          1642
         ],
-        "lens": 24
+        "lens": 24,
+        "overlook": true,
+        "note": "the tip of Taft Point's promontory, 90 m north-west of GNIS's Taft Point, at 2,282 m and 1,070 m over the valley floor, looking north-west across the valley at El Capitan 3.4 km off: the ground 60 to 400 m ahead lies 175 m or more under the eye, no ground within 1.5 km inside the frame's width rises higher than 30 degrees under the eye, and lines from the eye reach El Capitan's face from its rim down to about 1,300 m (checked on 3DEP's heights; from GNIS's point the rock 60 m west stands in the frame as a wall)"
       },
       {
         "name": "emerald-bay",
@@ -261,7 +263,7 @@
           39.17297,
           -120.15228
         ],
-        "above_ground_m": 1.7,
+        "above_ground_m": 12,
         "to": [
           39.15,
           -120.06,
@@ -269,7 +271,7 @@
         ],
         "lens": 28,
         "overlook": true,
-        "note": "the slope 1.1 km west-north-west of Tahoe City at 2,066 m, 170 m over the lake, looking east-south-east over the town and down the lake: the ground 60 to 400 m ahead lies 30.7 m or more under the eye, and the lines to the town and the lake pass over LANDFIRE's canopy beyond the clearing (both checked on 3DEP's 10 m heights)"
+        "note": "the slope 1.1 km west-north-west of Tahoe City at 2,065 m, 170 m over the lake, looking east-south-east over the town and down the lake, the camera 12 m up: from 1.7 m the pines 60 to 150 m down the slope hide the town (the trees are the street library's large pine scaled to each tree's height, with crowns out to about a third of it). From 12 m the ground 60 to 400 m ahead lies 41 m or more under the eye, and 25 of 27 lines to the town and its shore pass over the trees drawn and the terrain (checked on 3DEP's 10 m heights and the chunk's trees)"
       },
       {
         "name": "south-lake-overlook",
