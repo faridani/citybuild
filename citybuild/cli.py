@@ -289,7 +289,9 @@ def cmd_region(a):
 def cmd_interior(a):
     ctx = Context(a)
     for key in a.osm:
-        ctx.step('interior-' + key.replace('/', '-'), python(INTERIORS / 'build.py', '--osm', key, '--host', a.host, *(['--id', a.id] if a.id else [])))
+        ctx.step('interior-' + key.replace('/', '-'), python(INTERIORS / 'build.py', '--osm', key, '--host', a.host, *(['--id', a.id] if a.id else []),
+                                                             *(['--osm-extract', *[str(Path(f).resolve()) for f in a.osm_extract]] if a.osm_extract else []),
+                                                             *(['--overpass'] if a.overpass else [])))
     print(f"Interiors: {ctx.path('interiors')}/<id>/ (interior.json, lod0, lod1, collision, walkable, props, plan and cuts; plans in preview/)")
 
 
@@ -669,6 +671,9 @@ def parser():
     s.add_argument('--osm', nargs='+', required=True, metavar='way/ID', help='the building(s), e.g. way/160331904 for Powell Street Station')
     s.add_argument('--host', default='none', help='none (an interior with no shell, as a station under a plaza), landmark:<id> or tile-building:<id>')
     s.add_argument('--id', help='package id (default: from the name)')
+    s.add_argument('--osm-extract', nargs='+', metavar='FILE', help='read OpenStreetMap from these extracts (.osm.pbf) instead of Overpass; '
+                   'sources.osm.extracts in the workspace config does the same for every run')
+    s.add_argument('--overpass', action='store_true', help='ask Overpass even where the workspace has extracts (three tries, short waits)')
     s.set_defaults(func=cmd_interior)
 
     s = sub.add_parser('region-render', help='review renders of regional chunks (Blender Cycles)')

@@ -15,10 +15,16 @@ import shapely
 from common import DL, LAT, LON, EAST, NORTH, fetch, read_json, xy
 
 OVERPASS = 'https://overpass-api.de/api/interpreter'
-SELECT = ('nwr[indoor]', 'nwr[level]', 'nwr["level:ref"]', 'nwr[repeat_on]', 'nwr[room]', 'nwr[door]', 'node[entrance]',
-          'nwr[railway~"subway_entrance|platform|subway|light_rail|rail|tram|train_station_entrance"]', 'nwr[public_transport]',
-          'nwr[conveying]', 'nwr[highway~"^(steps|elevator|footway|corridor|pedestrian)$"]', 'nwr[barrier]', 'nwr[building]',
-          'nwr["building:part"]')
+BRIEF = {'retries': 3, 'wait_cap': 20, 'timeout': 120}   # Overpass is asked briefly: three tries, waits of 20 s at most
+PAD = 120.                                               # the indoor query's box: the outline's, widened by 120 m
+# What an interior reads of OpenStreetMap, for the Overpass query and a local extract alike: (types, key, value pattern
+# or None for any value); types 'nwr' (nodes, ways, relations) or 'node'. Patterns search the value, as Overpass's do.
+RULES = (('nwr', 'indoor', None), ('nwr', 'level', None), ('nwr', 'level:ref', None), ('nwr', 'repeat_on', None), ('nwr', 'room', None),
+         ('nwr', 'door', None), ('node', 'entrance', None),
+         ('nwr', 'railway', 'subway_entrance|platform|subway|light_rail|rail|tram|train_station_entrance'), ('nwr', 'public_transport', None),
+         ('nwr', 'conveying', None), ('nwr', 'highway', '^(steps|elevator|footway|corridor|pedestrian)$'), ('nwr', 'barrier', None),
+         ('nwr', 'building', None), ('nwr', 'building:part', None))
+SELECT = tuple(f'{t}[{chr(34) + k + chr(34) if ":" in k else k}' + (f'~"{v}"' if v else '') + ']' for t, k, v in RULES)
 SPACE = {'room': 'room', 'corridor': 'corridor', 'area': 'hall', 'level': 'hall'}
 TRACKS = ('subway', 'light_rail', 'rail')
 
@@ -40,7 +46,12 @@ def levels(v):
     return sorted(out)
 
 
-def query(outline, pad=120.):
+def selected(tags, node=False):
+    """Whether an element with these tags is one the indoor query selects (RULES)."""
+    return any(k in tags and (t == 'nwr' or node) and (v is None or re.search(v, tags[k])) for t, k, v in RULES)
+
+
+def query(outline, pad=PAD):
     """The Overpass request for indoor mapping in the outline's box widened by pad metres."""
     x0, y0, x1, y1 = outline.bounds
     s, w = LAT + (y0 - pad) / NORTH, LON + (x0 - pad) / EAST
@@ -49,9 +60,13 @@ def query(outline, pad=120.):
     return '[out:json][timeout:120];(' + ''.join(f'{q}({b});' for q in SELECT) + ');out geom;'
 
 
-def download(key, outline):
+def download(key, outline, source=None):
+    """The indoor elements in the outline's box widened by 120 m: from local extracts (source: osm_local.Source) or,
+    without one, from Overpass, asked briefly (BRIEF); either way cached with a receipt."""
+    if source is not None:
+        return source.elements(key, outline, PAD)
     path = DL / 'osm' / (key.replace('/', '-') + '.json')
-    fetch(OVERPASS, path, urllib.parse.urlencode({'data': query(outline)}).encode())
+    fetch(OVERPASS, path, urllib.parse.urlencode({'data': query(outline)}).encode(), **BRIEF)
     return path, read_json(path)['elements']
 
 

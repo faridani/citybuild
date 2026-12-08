@@ -1,4 +1,5 @@
 """Interior packages on synthetic data: no network, no Blender (docs/interiors.md)."""
+import importlib.util
 import json
 import os
 import subprocess
@@ -23,6 +24,56 @@ class Interiors(unittest.TestCase):
 
     def tearDown(self):
         self.d.cleanup()
+
+    @unittest.skipUnless(importlib.util.find_spec('osmium'), 'pyosmium (pip install osmium) reads extracts')
+    def test_indoor_mapping_from_a_local_extract(self):
+        """A small .osm.pbf instead of Overpass: one pass writes the indoor elements of the workspace's bounds per tile;
+        the building's outline and the elements in its box come from the tiles, in Overpass's shape, and parse as an
+        Overpass answer would. Untagged ways, roads and anything outside the bounds stay out; a second source reuses
+        the tiles."""
+        pbf = self.ws / 'test.osm.pbf'
+        code = f'''import sys;sys.path.insert(0,".")
+import json, osmium, indoor, osm_local
+from common import ll
+from pathlib import Path
+w = osmium.SimpleWriter(r"{pbf}")
+pts = {{1: (0, 0), 2: (40, 0), 3: (40, 30), 4: (0, 30), 5: (5, 5), 6: (15, 5), 7: (15, 12), 8: (5, 12), 9: (5, 15), 10: (35, 15), 11: (35, 22),
+        12: (5, 22), 15: (20, 25), 16: (28, 25), 17: (60, 60), 18: (90, 60), 20: (50000, 0), 21: (50040, 0), 22: (50040, 30), 23: (50000, 30)}}
+tags = {{13: {{"door": "hinged", "level": "-1"}}, 14: {{"entrance": "main"}}}}
+for i in sorted(list(pts) + [13, 14]):
+    x, y = pts.get(i, {{13: (15, 8), 14: (0, 15)}}.get(i))
+    w.add_node(osmium.osm.mutable.Node(id=i, location=osmium.osm.Location(*ll(x, y)), tags=tags.get(i, {{}})))
+for i, nodes, t in ((100, [1, 2, 3, 4, 1], {{"building": "yes", "name": "a station"}}), (101, [5, 6, 7, 8, 5], {{"indoor": "room", "level": "-1"}}),
+                    (102, [9, 10, 11, 12, 9], {{}}), (103, [15, 16], {{"highway": "steps", "level": "0;-1"}}), (104, [17, 18], {{"highway": "residential"}}),
+                    (105, [20, 21, 22, 23, 20], {{"building": "yes"}})):
+    w.add_way(osmium.osm.mutable.Way(id=i, nodes=nodes, tags=t))
+w.add_relation(osmium.osm.mutable.Relation(id=200, members=[("w", 102, "outer")], tags={{"type": "multipolygon", "indoor": "corridor", "level": "-1"}}))
+w.close()
+src = osm_local.Source([r"{pbf}"])
+path, e = src.outline("way/100")
+outline = indoor.geometry(e)
+epath, els = src.elements("way/100", outline, indoor.PAD)
+data = indoor.parse(els, outline)
+tiles = sorted(osm_local.OUT.glob("*.json.gz"))
+before = [t.read_bytes() for t in tiles]
+again = osm_local.Source([r"{pbf}"])
+corridor = next(s for s in data["spaces"] if s["osm"] == "relation/200")
+print(json.dumps({{"keys": sorted(f"{{q['type']}}/{{q['id']}}" for q in els), "area": round(outline.area), "corridor": round(corridor["geometry"].area),
+                  "spaces": sorted([s["osm"], s["kind"]] for s in data["spaces"]), "openings": sorted(s["osm"] for s in data["openings"]),
+                  "connectors": sorted(s["osm"] for s in data["connectors"]), "elements": src.index["elements"],
+                  "same": [t.read_bytes() for t in tiles] == before and again.index == src.index,
+                  "receipt": json.loads(Path(str(epath) + ".request.json").read_text())["elements"], "via": src.via().startswith("Geofabrik extract test.osm.pbf")}}))'''
+        out = json.loads(run(code, self.ws).strip().split('\n')[-1])
+        self.assertEqual(out['keys'], ['node/13', 'node/14', 'relation/200', 'way/100', 'way/101', 'way/103'])
+        self.assertEqual(out['elements'], 6)                                         # not the untagged ring, the road or the far building
+        self.assertEqual(out['area'], 1200)                                          # the 40 x 30 m outline
+        self.assertEqual(out['corridor'], 210)                                       # the multipolygon's ring, assembled
+        self.assertEqual(out['spaces'], [['relation/200', 'corridor'], ['way/101', 'room']])
+        self.assertEqual(out['openings'], ['node/13', 'node/14'])
+        self.assertEqual(out['connectors'], ['way/103'])
+        self.assertTrue(out['same'])                                                 # the tiles are reused, not written again
+        self.assertEqual(out['receipt'], 6)
+        self.assertTrue(out['via'])
 
     def test_levels_and_heights(self):
         """OSM level values, and floor heights from a measured plaza and the mapped stairs below it (Powell's numbers)."""

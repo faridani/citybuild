@@ -305,7 +305,9 @@ Capitan as landforms from 1 m lidar, OpenStreetMap extracts), and its sources ar
 
 `citybuild interior` builds explorable interiors as packages ([docs/interiors.md](docs/interiors.md)), from
 OpenStreetMap's indoor mapping where there is some and from rules where there is none. Each package has entries a game
-can turn into doorways and a reachability check at a small animal's scale. Three pilots are built:
+can turn into doorways and a reachability check at a small animal's scale. OpenStreetMap comes from a local extract
+(`sources.osm.extracts`, or `--osm-extract FILE`), read once per workspace; Overpass only with `--overpass` or
+where there is no extract. Three pilots are built:
 - **Powell Street Station:** the concourse and its Muni and BART platforms, from the indoor mapping.
 - **The Ferry Building:** a market hall fitted to a landmark's shell. Its crates of produce are package instances.
 - **The Conservatory of Flowers:** a glasshouse fitted to a landmark's shell. Its 1,382 plants are instances of 35

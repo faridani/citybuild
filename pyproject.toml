@@ -19,7 +19,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Regional mode with sources.osm.extracts reads Geofabrik .osm.pbf extracts through pyosmium (BSD-2-Clause).
+# Regional mode and interiors with sources.osm.extracts (or interior --osm-extract) read Geofabrik .osm.pbf extracts through
+# pyosmium (BSD-2-Clause).
 osm-extract = ["osmium>=4.0"]
 
 [project.scripts]

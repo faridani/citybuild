@@ -181,7 +181,8 @@ def write(it, pid, key, tags, osm_path, t0):
                                   'triangles_if_all_lod0': instanced['lod0'], 'triangles_if_all_lod1': instanced['lod1']}},
         **({'assets': asset_records} if asset_records else {}),
         'sources': [{'what': 'indoor mapping: levels, rooms, corridors, platforms, walls, fare gates, stairs, escalators, lifts, entrances, tracks, fittings (no names used)',
-                     'url': 'https://www.openstreetmap.org/', 'licence': 'ODbL 1.0', 'file': rel(osm_path), 'sha256': sha(osm_path)},
+                     'url': 'https://www.openstreetmap.org/', 'licence': 'ODbL 1.0', 'file': rel(osm_path), 'sha256': sha(osm_path),
+                     **({'via': it.osm_via} if getattr(it, 'osm_via', None) else {})},
                     {'what': 'the street and open plaza heights', 'url': CONFIG.get('sources', {}).get('elevation', {}).get('service'),
                      'licence': 'Public domain (USGS 3DEP)', 'file': rel(DATA / 'elevation-cm.npy')}] +
                    ([{'what': f"{it.shell.get('what', 'the host shell')} ({it.host['id']})" if getattr(it, 'shell', None) else it.host['id'],
