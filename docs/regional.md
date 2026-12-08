@@ -48,10 +48,18 @@ and are retried).
 
 `citybuild region-render` renders an aerial and every view in `region.views` whose camera and target both lie on the
 chunks given (`from` and `to` as latitude, longitude and metres above sea level, or `above_ground_m` for the camera; a
-camera is never put below the terrain). The Tahoe-Yosemite config has Tunnel View, Glacier Point and El Capitan Meadow
-for Yosemite, and for Tahoe Emerald Bay from Inspiration Point, Tahoe City's shore, South Lake Tahoe's beach towards
-Mount Tallac and Heavenly's ridge above Stateline (cameras at OpenStreetMap viewpoints and GNIS places, each checked for
-a clear line over the DEM). A render of Tahoe's chunks leaves Yosemite's views out and says so; with no view on the
+camera is never put below the terrain; `overlook: true` for a camera over open ground).
+
+The Tahoe-Yosemite config has these views, each checked for a clear line over the DEM:
+- **Yosemite:** Tunnel View, Glacier Point and El Capitan Meadow.
+- **Tahoe:**
+  - Emerald Bay from Inspiration Point;
+  - Tahoe City from the slope above it (west-north-west of the town);
+  - South Lake Tahoe from Heavenly's open slopes above Ski Run Boulevard, towards Mount Tallac;
+  - Heavenly's ridge above Stateline.
+
+All but El Capitan Meadow are overlooks. Their cameras stand at OpenStreetMap viewpoints, or where 3DEP's heights and
+LANDFIRE's canopy leave the eye 30 m or more over the ground ahead and the lines to the town and the lake open. A render of Tahoe's chunks leaves Yosemite's views out and says so; with no view on the
 chunks it renders two aerials. `renders/region/render.json` lists the views rendered and left out (and why), the trees
 drawn and any not drawn. Trees are street-library models: when the workspace has no street library
 (`paths.street-library` in `citybuild.json`) or it lacks the tree models, the command warns before and after the render,
@@ -62,8 +70,15 @@ streak. The renderer replaces it where the shading normal is steeper than 30-50Â
 wall back) with granite from 3D noise in world space (large and small patches, faint water stains, a little bump), so
 walls read as rock in every direction and chunks still meet; all ground also gets a grain and bump at metre scale,
 which the texels lack. An engine should do the same, blending a world-aligned or triplanar rock in by the normal's
-slope. A viewpoint is a clearing: the renderer leaves out the trees within 20 m of a camera on the ground and within
-60 m inside its lens's view (`trees_cleared_at_cameras` in render.json; the chunk data keeps them).
+slope.
+
+The region layer is the backdrop seen from afar: a 7.8 m ground cannot carry lawns, kerbs and driveways in front of a
+camera standing on it, and close-ups belong to full-detail destination tiles (stage 2 below). So its views are
+overlooks, with the eye 30 m or more over the ground in front. render.json gives each view's eye height over the
+highest ground 60 to 400 m ahead (`eye_over_ground_ahead_m`), and the render prints a note for any under 30 m. An
+overlook (`overlook: true`) is a clearing: the renderer leaves out the trees within 20 m of its camera and within 60 m
+inside its lens's view, so the view opens over the edge (`trees_cleared_at_cameras` in render.json; the chunk data
+keeps them). Other views keep every tree.
 
 What the views show today: the valley's shape, walls, forest and meadows in the right places, under a low sun with
 height-dependent haze. The big walls are smooth curtains because a 7.8 m heightfield cannot hold a vertical face (the

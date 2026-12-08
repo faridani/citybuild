@@ -161,7 +161,9 @@ class Regional(unittest.TestCase):
         x0, y0, x1, y1 = cfg['world']['bounds_m']
         names = [v['name'] for v in cfg['region']['views']]
         self.assertEqual(len(names), len(set(names)))
-        self.assertTrue({'emerald-bay', 'tahoe-city-shore', 'south-lake-tahoe', 'heavenly-ridge'} <= set(names))
+        self.assertTrue({'emerald-bay', 'tahoe-city-overlook', 'south-lake-overlook', 'heavenly-ridge'} <= set(names))
+        # The region layer is judged from overlooks; El Capitan Meadow is the one view on the ground.
+        self.assertEqual(sorted(v['name'] for v in cfg['region']['views'] if not v.get('overlook')), ['el-capitan-meadow'])
         for v in cfg['region']['views']:
             for lat, lon in (v['from'][:2], v['to'][:2]):
                 x, y = (lon + 122.4269) * 88020., (lat - 37.7596) * 111000.

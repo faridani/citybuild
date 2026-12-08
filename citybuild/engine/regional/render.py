@@ -5,13 +5,16 @@ instances of street-library models (a conifer for 'conifer', an oak for 'broadle
 
 Views: an aerial over the chunks from the south-west, and every view the region config names in region.views
 ({name, from [lat, lon, metres above sea level], to [lat, lon, metres above sea level], lens}, or with above_ground_m
-in place of the camera's height) whose camera and target both lie on the chunks given (views.py); a camera is never put
-lower than 1.5 m above the terrain under it. Without views on those chunks, two aerials.
+in place of the camera's height; overlook: true for a camera over open ground) whose camera and target both lie on the
+chunks given (views.py); a camera is never put lower than 1.5 m above the terrain under it. Without views on those
+chunks, two aerials. The region layer is a backdrop seen from afar, so its views are overlooks: render.json gives each
+view's eye height over the highest ground 60 to 400 m ahead, which should be 30 m or more.
 
 The ground texture is projected from above, so on a cliff one texel runs down the wall as a streak: where the surface
 is steeper than 30-50 degrees the colour is granite from noise in world space instead, and all ground gets a fine grain
-and bump at metre scale (the texture's texels are 7.8 m). A viewpoint is a clearing: trees within 20 m of a camera on
-the ground, or within 60 m inside its lens's view, are left out of the render (the chunk data keeps them). Trees are
+and bump at metre scale (the texture's texels are 7.8 m). An overlook is a clearing: trees within 20 m of its camera,
+or within 60 m inside its lens's view, are left out of the render (the chunk data keeps them); other views keep every
+tree. Trees are
 drawn only when the street library holds their models; render.json in the output folder lists the views rendered, the
 views left out and why, the trees drawn, cleared and not drawn. Device and threads from CITYBUILD_DEVICE /
 CITYBUILD_THREADS (engine/device.py)."""
@@ -172,6 +175,7 @@ shown, left_out = views.on_chunks(world.CONFIG.get('region', {}).get('views', []
 for name, why in left_out:
     print(f'VIEW {name}: left out, {why}', flush=True)
 plans = [('aerial-sw', centre + Vector((-size * .55, -size * .9, size * .35 + 2500)), centre + Vector((0, 0, 1200)), 28)]
+overlook = {}
 for v in shown:
     a = enu(*v['from'][:2]); b = enu(*v['to'][:2])
     if 'above_ground_m' in v:
@@ -184,15 +188,35 @@ for v in shown:
         print(f"VIEW {v['name']}: camera {a.z:.1f} m is below the terrain ({g:.1f} m); lifted to 1.7 m above it", flush=True)
         a = Vector((a.x, a.y, g + 1.7))
     plans.append((v['name'], a, b, v.get('lens', 28)))
+    overlook[v['name']] = bool(v.get('overlook'))
 if not shown:
     plans.append(('aerial-ne', centre + Vector((size * .55, size * .9, size * .35 + 2500)), centre + Vector((0, 0, 1200)), 28))
 
-# A viewpoint is a clearing: no tree within 20 m of a camera on the ground, nor within 60 m inside its lens's view.
+
+
+def over_ground_ahead(eye, target):
+    """The eye's height over the highest ground 60 to 400 m ahead (None off the chunks)."""
+    d = Vector((target.x - eye.x, target.y - eye.y, 0))
+    if d.length < 1:
+        return None
+    d.normalize()
+    zs = [ground(eye.x + d.x * s, eye.y + d.y * s) for s in range(60, 401, 10)]
+    zs = [z for z in zs if z is not None]
+    return round(eye.z - max(zs), 1) if zs else None
+
+
+over_ahead = {name: over_ground_ahead(eye, target) for name, eye, target, lens in plans if not name.startswith('aerial')}
+for name, h in over_ahead.items():
+    note = 'an overlook' if overlook.get(name) else 'not an overlook: its trees stay'
+    low = ' (under 30 m: the near ground shows at a size the region layer cannot carry)' if h is not None and h < 30 else ''
+    print(f'VIEW {name}: eye {h} m over the ground ahead, {note}{low}', flush=True)
+
+# An overlook is a clearing: no tree within 20 m of its camera, nor within 60 m inside its lens's view.
 cleared = {}
 for cls, P in trees.items():
     drop = np.zeros(len(P), bool)
     for name, eye, target, lens in plans:
-        if name.startswith('aerial') or not len(P):
+        if name.startswith('aerial') or not overlook.get(name) or not len(P):
             continue
         d = np.array([target.x - eye.x, target.y - eye.y]); d /= max(float(np.hypot(*d)), 1e-9)
         rel = P[:, :2] - (eye.x, eye.y)
@@ -302,6 +326,7 @@ for name, eye, target, lens in plans:
     shot(name, eye, target, lens)
 (out / 'render.json').write_text(json.dumps({'schema': 'citybuild-region-render/1', 'chunks': loaded, 'views': [p[0] for p in plans],
                                              'left_out': [{'view': n, 'why': w} for n, w in left_out], 'trees_drawn': drawn,
+                                             'eye_over_ground_ahead_m': over_ahead, 'overlooks': sorted(n for n, f in overlook.items() if f),
                                              'trees_cleared_at_cameras': cleared, 'trees_not_drawn': not_drawn,
                                              'steep_ground_materials': steep_materials}, indent=1))
 for w in not_drawn:
