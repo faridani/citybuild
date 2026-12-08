@@ -47,8 +47,16 @@ walls, forest and meadows in the right places, under a low sun with height-depen
 curtains because a 7.8 m heightfield cannot hold a vertical face (the landform packages below are the fix), and the
 trees are the street library's coastal pine and oak, not Sierra species.
 
-Not built yet: OpenStreetMap extracts (chunks still query Overpass), towns at full detail (city configs for each), the
-landform packages, NLCD (LANDFIRE covers ground cover for now), and park and forest boundaries.
+Roads and trails come from Geofabrik's `norcal` and `nevada` extracts (`sources.osm.extracts`): `citybuild region`
+downloads each once into `downloads/osm-extract` (a role a workspace can map to a folder shared with others), reads
+them once with pyosmium (`pip install osmium`, or `pip install citybuild[osm-extract]`) and writes every chunk its
+highway ways in Overpass's own shape (`downloads/region/osm-local/<chunk>.json`, with a receipt naming the extracts and
+their SHA-256), so the chunks read OpenStreetMap locally at any number of workers. A config without extracts still
+queries Overpass, one request at a time per machine (`sources.osm.overpass_slots`, default 1), backing off for
+minutes when a server is busy: the public servers allow about two requests at a time per address.
+
+Not built yet: towns at full detail (city configs for each), the landform packages, NLCD (LANDFIRE covers ground cover
+for now), and park and forest boundaries.
 
 ## Frame
 
@@ -111,7 +119,8 @@ See [data-sources.md](data-sources.md) for the full table with licences. For the
 ## Order of work
 
 1. An OpenStreetMap extract reader (Geofabrik `.osm.pbf` through pyosmium) writing the snapshot format the city
-   pipeline already reads, so big areas do not depend on public Overpass servers. *Not built.*
+   pipeline already reads, so big areas do not depend on public Overpass servers. *Built for regional roads and trails
+   (`regional/osm_extract.py`); city workspaces still fetch from Overpass, one request at a time per machine.*
 2. Terrain chunks: 3DEP DEM per 4 km chunk simplified to a vertical error, skirts, a ground colour texture from
    LANDFIRE (NLCD still to add). *Built (adaptive grid selection rather than quadric-error simplification).*
 3. Water from NHDPlus HR with surface heights from the DEM. *Built.*

@@ -261,7 +261,12 @@
       ]
     },
     "osm": {
-      "overpass": "https://overpass-api.de/api/interpreter"
+      "overpass": "https://overpass-api.de/api/interpreter",
+      "extracts": [
+        "https://download.geofabrik.de/north-america/us/california/norcal/norcal-latest.osm.pbf",
+        "https://download.geofabrik.de/north-america/us/nevada/nevada-latest.osm.pbf"
+      ],
+      "note": "Roads and trails come from Geofabrik's northern California and Nevada extracts (OpenStreetMap, ODbL), downloaded once and read locally (pip install osmium); Lake Tahoe's east shore is in Nevada. Without extracts every chunk queries Overpass, which public servers allow only about twice at a time per address."
     },
     "aerial": {
       "service": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer",
