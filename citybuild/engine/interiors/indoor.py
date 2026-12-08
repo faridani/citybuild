@@ -26,6 +26,8 @@ RULES = (('nwr', 'indoor', None), ('nwr', 'level', None), ('nwr', 'level:ref', N
          ('nwr', 'building', None), ('nwr', 'building:part', None))
 SELECT = tuple(f'{t}[{chr(34) + k + chr(34) if ":" in k else k}' + (f'~"{v}"' if v else '') + ']' for t, k, v in RULES)
 SPACE = {'room': 'room', 'corridor': 'corridor', 'area': 'hall', 'level': 'hall'}
+# access values that close a space to the public (staff rooms, fenced passages): their spaces are closed, not unreachable
+RESTRICTED = ('no', 'private', 'permit', 'staff', 'employees', 'delivery', 'military', 'emergency')
 TRACKS = ('subway', 'light_rail', 'rail')
 
 

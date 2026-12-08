@@ -6,6 +6,7 @@ from shapely.geometry import Point
 from shapely.ops import unary_union
 
 from mesh import polygons
+import indoor
 
 
 def check(it, cat):
@@ -88,11 +89,36 @@ def check(it, cat):
             rows += 1
         else:
             unreachable.append({'space': s['id'], 'level': s['level'], 'kind': s['kind'], 'area_m2': round(g.area, 1)})
+    closed = closed_spaces(it, unreachable)
     steps = [e for es in it.entry_points.values() for e in es]
     step_in = [round(abs(e['outside'][2] - e['inside'][2]), 2) for e in steps if e['kind'] in ('door', 'building_door', 'lift')]
-    return {'cat': cat, 'reachable_spaces': f'{rows}/{len(it.space)}', 'unreachable': unreachable,
+    return {'cat': cat, 'reachable_spaces': f'{rows}/{len(it.space) - len(closed)}',
+            'unreachable': [u for u in unreachable if u['space'] not in closed],
+            'closed': [{**u, 'why': closed[u['space']]} for u in unreachable if u['space'] in closed],
             'pieces': {str(q): len(ps) for q, ps in pieces.items()}, 'links': links, 'connectors_not_joined': broken,
             'entries_joined': sum(1 for e in steps if e.get('_piece') is not None), 'entries': len(steps),
             'stairs_ok': all(rr <= .175 and t >= .20 for rr, t in it.stairs_checked),
             'max_riser_m': round(max([rr for rr, t in it.stairs_checked] or [0]), 3), 'min_tread_m': round(min([t for rr, t in it.stairs_checked] or [0]), 3),
             'max_step_in_m': max(step_in or [0.]), 'reached_area_m2': {str(q): round(g.area, 1) for q, g in area.items()}}, area, pieces
+
+
+def closed_spaces(it, unreachable):
+    """The unreachable spaces the map closes, by id, with why: a restricted access (indoor.RESTRICTED: staff rooms,
+    fenced passages), or no way in but through such spaces (no reachable corridor, hall or platform beside it, and a
+    closed space beside it). They count apart from the spaces the cat must reach."""
+    gone = {u['space'] for u in unreachable}
+    by_id = {s['id']: s for s in it.space}
+    closed = {k: f"access={by_id[k]['access']}" for k in gone if str(by_id[k].get('access') or '') in indoor.RESTRICTED}
+
+    def beside(s):
+        return [o for o in it.space if o is not s and o['level'] == s['level']
+                and s['geometry'].boundary.intersection(o['geometry'].buffer(.25)).length >= .5]
+    grew = True
+    while grew:
+        grew = False
+        for k in sorted(gone - set(closed)):
+            nb = beside(by_id[k])
+            if any(o['id'] in closed for o in nb) and not any(o['kind'] != 'room' and o['id'] not in gone for o in nb):
+                closed[k] = 'only through closed spaces'
+                grew = True
+    return closed
