@@ -64,7 +64,7 @@ def context_materials():
             return node.outputs[0]
         u=calc('FRACT',calc('MULTIPLY',separate.outputs['X'],.85));v=calc('FRACT',calc('MULTIPLY',separate.outputs['Y'],.83));horizontal=calc('MULTIPLY',calc('GREATER_THAN',u,.25),calc('LESS_THAN',u,.70));vertical=calc('MULTIPLY',calc('GREATER_THAN',v,.24),calc('LESS_THAN',v,.80));mask=calc('MULTIPLY',horizontal,vertical);mix=nodes.new('ShaderNodeMixRGB');links.new(mask,mix.inputs[0]);mix.inputs[1].default_value=(.40,.38,.32,1);mix.inputs[2].default_value=(.10,.145,.16,1);links.new(mix.outputs[0],bs.inputs['Base Color']);bs.inputs['Roughness'].default_value=.70
 def render(name,args):
-    started=time.time();renderer_source=Path(__file__).read_bytes();renderer_hash=sha(Path(__file__));root=Path(args.output_root);folder=root/name;m=read_json(folder/'manifest.json');kit=read_json(NEXT/'Kit/catalogue.json');out=folder/'Review';out.mkdir(parents=True,exist_ok=True);footprints=Footprints(read_json(DATA/'Tiles'/(name+'.json.gz'))['layers']['buildings'])
+    started=time.time();renderer_source=Path(__file__).read_bytes();renderer_hash=sha(Path(__file__));root=Path(args.output_root);folder=root/name;m=read_json(folder/'manifest.json');kit=read_json(NEXT/'Kit/catalogue.json');out=folder/'Review';out.mkdir(parents=True,exist_ok=True);footprints=Footprints(read_json(DATA/'Tiles'/(name+'.json.gz'))['layers'].get('buildings',[]))
     for key,hashes in m['cache']['inputs']['kit_assets'].items():
         for lod,expected in zip(kit['assets'][key]['lods'],hashes):
             if lod['sha256']!=expected or sha(NEXT/'Kit'/lod['file'])!=expected:raise ValueError('Stale used facade part in '+name+': '+key)

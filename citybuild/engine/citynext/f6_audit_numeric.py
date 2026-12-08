@@ -67,7 +67,7 @@ def main():
     report['seams']=seams
     # 3. Look-alike neighbours: touching footprints with the same style and colour scheme, or same style and
     #    same street-front kit sequence.
-    arch={r['id']:r for r in read_json(folder/'architecture.json.gz') if 'archetype' in r};src={f['id']:f for f in read_json(DATA/'Tiles'/(name+'.json.gz'))['layers']['buildings'] if f['id'] in arch}
+    arch={r['id']:r for r in read_json(folder/'architecture.json.gz') if 'archetype' in r};src={f['id']:f for f in read_json(DATA/'Tiles'/(name+'.json.gz'))['layers'].get('buildings',[]) if f['id'] in arch}
     ids=list(src);geoms=[shapely.make_valid(shape(src[k]['geometry'])) for k in ids];tree=STRtree(geoms);kit=read_json(folder/'kit-instances.json.gz');fronts=collections.defaultdict(list)
     for r in kit:
         b=r['id'].split('/')[0] if r['id'].startswith('sf/') is False else '/'.join(r['id'].split('/')[:3])
