@@ -233,9 +233,10 @@ many transforms), so a glasshouse of fourteen hundred plants is 35 meshes, not f
     `library` is `street` (packages written before assets).
   - `asset`, `position_enu_m` (where the asset's base stands, over the datum), `yaw_degrees_enu` (turned about the
     vertical, counter-clockwise from east) and `scale` (`[s, s, s]`; package assets scale uniformly).
-  - `tint` (optional): `[r, g, b]`, a multiplier of the base colour of every material of the instance, about 0.85 to
-    1.1 (brighter or darker, a little warmer or cooler), so that no two plants of an asset look the same. A game can
-    pass it as per-instance data.
+  - `tint` (optional): `[r, g, b]`, a multiplier of the base colour of every material of the instance, so that no two
+    plants of an asset look the same: brighter or darker (0.85 to 1.1), and for plants also from yellow-green to
+    blue-green (red up to 1.35 times and blue down to 0.4 times, or red down to 0.65 and blue up to 1.96, mostly near
+    1; a mid green then runs from about 80 to 140 degrees of hue). A game can pass it as per-instance data.
   - `draw_distance_m` (optional) overrides the asset's.
 - **Checks:** each package instance is placed in the package's frame and checked over every vertex, like the meshes:
   inside the host's reservation, and in a glasshouse under the glass, inside the walls and off the walks to 2.2 m
@@ -534,7 +535,7 @@ urns) are left out of this, and the game drops them, with the shell's floor, whe
   under them, clear of their trunks. The lowland beds (the rotunda's and the apse's) are the densest: groundcover 0.45
   plants per m2, ferns 0.2, elephant ears 0.18, shrubs 0.16, rosettes 0.14.
   - Each plant is an instance of one of its kind's assets, turned at random, scaled to a height drawn from its kind's
-    range and 0.5 m under the glass over it, and tinted.
+    range and 0.5 m under the glass over it, and tinted: lighter or darker, and from yellow-green to blue-green.
   - Placed in the package's frame, it is checked over every vertex: where any would reach within 0.2 m of the glass
     above it, out through a wall, or over a walk lower than 2.2 m (more than 0.3 m in from the walk's edge: visitors
     walk upright under the planting), it is made smaller (up to four times), else left out.

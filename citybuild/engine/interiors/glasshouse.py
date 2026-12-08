@@ -44,6 +44,7 @@ GLASS = {
     'pond_m': {'water_below_floor': .08, 'depth': 1.0, 'coping': [.32, .26], 'ratio': [1.7, 2.3, 3.0, 4.0], 'loop': 1.6},
     'rail_m': {'height': .9, 'post_pitch': 1.2, 'near_walk': 1.4},
     'plant_clear_m': .5,                      # plants keep this far under the glass
+    'tint_hue': 1.,                           # each plant's tint runs from yellow-green to blue-green (instancing.tint)
     'walk_clear_m': [2.2, .3],                # and off the walks up to this height, but for this much at their edges
     'staging_m': {'depth': .85, 'tiers': [.72, 1.12], 'pot_pitch': .46},
     'lamp_m': {'pitch': 9.0, 'mount': 3.2, 'arm': .35, 'max': 12},
@@ -673,7 +674,7 @@ def grow(it, kind, rng, p, z, room):
         h *= .8 if through else max(.5, min(.85, 1 - (over + .1) / max(h, .1)))
         if h < lo or attempt == 4:
             return None
-    it.instances.append({**r, 'tint': [round(float(v), 3) for v in instancing.tint(rng)]})
+    it.instances.append({**r, 'tint': [round(float(v), 3) for v in instancing.tint(rng, hue=GLASS['tint_hue'], key=r['position_enu_m'])]})
     return h, a.trunk_m * h / a.height_m
 
 
@@ -686,7 +687,7 @@ def put(it, kind, rng, p, h):
         r = instancing.row(a, p, yaw, h / a.height_m)
         over, through = overreach(it, instancing.place(a.V, r['yaw_degrees_enu'], r['scale'][0], r['position_enu_m']), floor=zf(it, p))
         if over <= 0 and not through:
-            it.instances.append({**r, 'tint': [round(float(v), 3) for v in instancing.tint(rng)]})
+            it.instances.append({**r, 'tint': [round(float(v), 3) for v in instancing.tint(rng, hue=GLASS['tint_hue'], key=r['position_enu_m'])]})
             return h
         h *= .75
     return None

@@ -236,6 +236,7 @@ print(json.dumps({{"reach": v["reachable_spaces"], "galleries": sorted(s["name"]
                   "lamp_heights": sorted({{round(l["at_enu_m"][2] - 10., 1) for l in it.lights}}),
                   "package": len(pkg), "kinds": sorted({{it.assets[a].kind for a in used}}), "fit": it.instance_fit,
                   "rows": sorted({{tuple(sorted(r)) for r in pkg}}),
+                  "red_over_blue": [min(r["tint"][0] / r["tint"][2] for r in pkg), max(r["tint"][0] / r["tint"][2] for r in pkg)],
                   "lod1_smaller": all(it.assets[a].lod1.triangles() < it.assets[a].lod0.triangles() / 2 for a in used),
                   "materials": sorted(set(it.visual.parts) | {{m for a in used for m in it.assets[a].lod0.parts}})}}))'''
         out = json.loads(run(code, self.ws).strip().split('\n')[-1])
@@ -260,6 +261,9 @@ print(json.dumps({{"reach": v["reachable_spaces"], "galleries": sorted(s["name"]
         self.assertEqual(out['fit']['instance_vertices_through_walls'], 0)
         self.assertEqual(out['fit']['instance_vertices_over_walks_below_2_2_m'], 0)     # visitors walk upright under the planting
         self.assertTrue(out['lod1_smaller'])                                         # each kind's lod1 under half its lod0
+        lo, hi = out['red_over_blue']
+        self.assertLess(lo, .7)                                                      # tints run to blue-green
+        self.assertGreater(hi, 1.8)                                                  # and to yellow-green
         for m in ('path_tile', 'path_band', 'path_inlay', 'path_border', 'kerb', 'soil', 'water', 'pond_coping', 'rail_iron', 'leaf_mid', 'frond', 'lily_pad', 'staging', 'terracotta'):
             self.assertIn(m, out['materials'])
 
