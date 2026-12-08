@@ -297,6 +297,13 @@ Review renders of the config's views, all overlooks checked on 3DEP's heights. G
 steep ground; the trees are the street library's models, scaled to LANDFIRE's heights and cleared round each
 camera.
 
+Areas can follow roads instead of filling a rectangle. `cities/bay-to-sierra.json` has four, 10 km either side of the
+road: I-80 from the Carquinez Strait to Truckee, US-50 from Sacramento to South Lake Tahoe, CA-120 from Manteca to
+Yosemite, and the Delta along CA-160 (985 chunks, none shared; `citybuild region --area NAME`). The routes are traced
+from OpenStreetMap with `citybuild region-route`.
+
+![Bay to the Sierra: the four areas and their chunks](docs/images/region-bay-to-sierra.png)
+
 [docs/regional.md](docs/regional.md) has what is built and what comes next (towns at full detail, Half Dome and El
 Capitan as landforms from 1 m lidar, OpenStreetMap extracts), and its sources are in
 [docs/data-sources.md](docs/data-sources.md).

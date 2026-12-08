@@ -106,6 +106,27 @@ def tile_ij(name):
     return (int(a[2:]) * (1 if a[1] == 'p' else -1), int(b[2:]) * (1 if b[1] == 'p' else -1))
 
 
+def area_chunks(cfg, name):
+    """The regional chunks of an area that follows a road (region.areas): the cells whose square meets the area's route
+    widened by its half width. A cell an area listed earlier has is that area's, so no two areas share a chunk. Names
+    in row order, as the whole region's."""
+    from shapely.geometry import LineString, box
+    reg = cfg.get('region') or {}
+    size = int(reg.get('chunk_m', 4000))
+    areas = reg.get('areas', [])
+    if name not in [a['name'] for a in areas]:
+        raise SystemExit(f"No area {name!r} in this workspace's region.areas; it has: {', '.join(a['name'] for a in areas) or 'none'}")
+    taken = set()
+    for a in areas:
+        zone = LineString([to_metres(cfg, lat, lon) for lat, lon in a['route']]).buffer(float(a.get('half_width_m', 10000)))
+        x0, y0, x1, y1 = zone.bounds
+        cells = [(i, j) for j in range(math.floor(y0 / size), math.ceil(y1 / size)) for i in range(math.floor(x0 / size), math.ceil(x1 / size))
+                 if (i, j) not in taken and box(i * size, j * size, (i + 1) * size, (j + 1) * size).intersects(zone)]
+        if a['name'] == name:
+            return ['r' + tile_id(i, j) for i, j in cells]
+        taken |= set(cells)
+
+
 def role(ws, cfg, name):
     """A workspace folder, or where the config's "paths" maps that role (see engine/world.py)."""
     p = (cfg or {}).get('paths', {}).get(name)

@@ -259,24 +259,32 @@ def _chunks(ctx, a):
         raise SystemExit('This workspace has no region block (see cities/tahoe-yosemite.json).')
     size = int(reg.get('chunk_m', 4000))
     if a.chunks:
-        return a.chunks.split(',')
-    x0, y0, x1, y1 = ctx.cfg['world']['bounds_m']
-    names = []
-    for j in range(math.floor(y0 / size), math.ceil(y1 / size)):
-        for i in range(math.floor(x0 / size), math.ceil(x1 / size)):
-            if a.around:
-                lat, lon, r = (list(map(float, a.around.split(','))) + [6000.])[:3]
-                px, py = C.to_metres(ctx.cfg, lat, lon)
-                cx, cy = (i + .5) * size, (j + .5) * size
-                if max(abs(cx - px), abs(cy - py)) > r + size / 2:
-                    continue
-            names.append('r' + C.tile_id(i, j))
-    return names
+        names = a.chunks.split(',')
+    elif getattr(a, 'area', None):
+        names = C.area_chunks(ctx.cfg, a.area)
+    else:
+        x0, y0, x1, y1 = ctx.cfg['world']['bounds_m']
+        names = []
+        for j in range(math.floor(y0 / size), math.ceil(y1 / size)):
+            for i in range(math.floor(x0 / size), math.ceil(x1 / size)):
+                if a.around:
+                    lat, lon, r = (list(map(float, a.around.split(','))) + [6000.])[:3]
+                    px, py = C.to_metres(ctx.cfg, lat, lon)
+                    cx, cy = (i + .5) * size, (j + .5) * size
+                    if max(abs(cx - px), abs(cy - py)) > r + size / 2:
+                        continue
+                names.append('r' + C.tile_id(i, j))
+    # Chunks another workspace has built (its region folder holds their manifests) are left to it.
+    built = {p.parent.name for d in (getattr(a, 'skip_built', None) or []) for p in Path(d).expanduser().glob('*/manifest.json')}
+    return [n for n in names if n not in built]
 
 
 def cmd_region(a):
     ctx = Context(a)
     names = _chunks(ctx, a)
+    if a.list:
+        print(f"{len(names)} chunks: {','.join(names)}")
+        return
     if ctx.cfg.get('sources', {}).get('osm', {}).get('extracts'):
         # One pass over the Geofabrik extracts for every chunk first, so the chunk workers read OpenStreetMap locally.
         ctx.step('region-osm', python(REGIONAL / 'osm_extract.py', '--chunks', ','.join(names)))
@@ -284,6 +292,13 @@ def cmd_region(a):
             if a.force or not (ctx.path('region') / n / 'manifest.json').exists()]
     run_many(jobs, ctx.env(), a.workers, 'region chunks', retries=a.retries)
     print(f"Chunks: {ctx.path('region')}/<chunk>/ (terrain-lod0..2, water, roads, trees, names, manifest)")
+
+
+def cmd_region_route(a):
+    import subprocess
+    ctx = Context(a)                      # the workspace's frame: the route is printed in its latitude and longitude
+    raise SystemExit(subprocess.run(python(REGIONAL / 'route.py', '--extract', str(Path(a.extract).resolve()), '--ref', a.ref, '--classes', a.classes,
+                                           '--from', a.start, '--to', a.end, '--simplify-m', a.simplify_m), env=ctx.env()).returncode)
 
 
 def cmd_interior(a):
@@ -663,9 +678,18 @@ def parser():
     s = sub.add_parser('region', help='regional chunks of open country: terrain, ground cover, water, roads and trails, trees, names')
     s.add_argument('--chunks', help='chunk names, comma separated (r + the 4 km cell, e.g. rep061_nm001)')
     s.add_argument('--around', help='LAT,LON[,RADIUS_M]: chunks within the radius (default 6000)')
+    s.add_argument('--area', help="an area of the config's region.areas (chunks along a road; no two areas share one)")
+    s.add_argument('--skip-built', nargs='+', metavar='DIR', help="leave out chunks another workspace has built (its region folders)")
+    s.add_argument('--list', action='store_true', help='print the chunks chosen and stop')
     s.add_argument('--trees', choices=['landfire', 'lidar'], default='landfire')
     s.add_argument('--workers', type=int, default=4); s.add_argument('--retries', type=int, default=1); s.add_argument('--force', action='store_true')
     s.set_defaults(func=cmd_region)
+
+    s = sub.add_parser('region-route', help="trace a road's route from an OpenStreetMap extract, for a region area (prints JSON)")
+    s.add_argument('--extract', required=True); s.add_argument('--ref', required=True, help="the road's ref, e.g. 'I 80', 'US 50', 'CA 120'")
+    s.add_argument('--classes', default='motorway|trunk|primary|secondary'); s.add_argument('--from', dest='start', required=True, metavar='LAT,LON')
+    s.add_argument('--to', dest='end', required=True, metavar='LAT,LON'); s.add_argument('--simplify-m', type=float, default=400.)
+    s.set_defaults(func=cmd_region_route)
 
     s = sub.add_parser('interior', help='an explorable interior package from OpenStreetMap indoor mapping and rules (docs/interiors.md)')
     s.add_argument('--osm', nargs='+', required=True, metavar='way/ID', help='the building(s), e.g. way/160331904 for Powell Street Station')
@@ -680,7 +704,7 @@ def parser():
     s.set_defaults(func=cmd_interior)
 
     s = sub.add_parser('region-render', help='review renders of regional chunks (Blender Cycles)')
-    s.add_argument('--chunks'); s.add_argument('--around')
+    s.add_argument('--chunks'); s.add_argument('--around'); s.add_argument('--area'); s.add_argument('--skip-built', nargs='+', metavar='DIR')
     s.add_argument('--device', default='auto'); s.add_argument('--threads', type=int, default=0); s.add_argument('--samples', type=int, default=32)
     s.add_argument('--width', type=int, default=1600)
     s.set_defaults(func=cmd_region_render)

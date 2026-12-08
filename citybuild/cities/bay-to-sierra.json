@@ -1,0 +1,827 @@
+{
+  "schema": "citybuild-config/1",
+  "city": "Bay to the Sierra (regional corridors)",
+  "description": "The land between San Francisco Bay and the Sierra Nevada as 4 km regional chunks along the roads a trip takes, about 10 km either side: I-80 from the Carquinez Strait to Truckee, US-50 from Sacramento to South Lake Tahoe, CA-120 from Manteca to Yosemite's Big Oak Flat entrance, and the Delta along CA-160 from Antioch to Sacramento (terrain from the USGS 3DEP DEM, ground cover and trees from LANDFIRE, water from NHDPlus HR, roads and trails from OpenStreetMap, names from GNIS). One area per run: citybuild region --area NAME.",
+  "world": {
+    "origin_lat": 37.7596,
+    "origin_lon": -122.4269,
+    "east_m_per_degree": 88020.0,
+    "north_m_per_degree": 111000.0,
+    "vertical_datum_m": 20.0,
+    "tile_m": 500,
+    "bounds_m": [
+      4000,
+      -12000,
+      236000,
+      188000
+    ],
+    "protected_square_m": 0,
+    "note": "San Francisco's flat frame: east-west distances read long by cos(37.7596)/cos(latitude)-1, +2.2% at Truckee; every chunk's manifest records its value. The bounds hold every area's chunks; an area's run builds only its own."
+  },
+  "region": {
+    "chunk_m": 4000,
+    "dem_cells": 512,
+    "lod_errors_m": [
+      1.5,
+      5.0,
+      15.0
+    ],
+    "edge_steps": [
+      2,
+      8,
+      32
+    ],
+    "trees": "landfire",
+    "lidar": {
+      "ept": [
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_1_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_2_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_3_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_4_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_5_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_6_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_8_2022/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_11_B22/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_12_B22/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SierraNevada_13_B22/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_UpperSouthAmerican_Eldorado_2019/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_PlacerCo_2012/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_CalaverasTuolumne_2011/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/NV_WestCentralEarthMRI_3_2020/",
+        "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/NV_WestCentralEarthMRI_6_2020/"
+      ],
+      "depth": 7
+    },
+    "areas": [
+      {
+        "name": "i80-carquinez-truckee",
+        "road": "I-80",
+        "from": "the Carquinez Bridge",
+        "to": "Truckee",
+        "via": "Vallejo, Fairfield, Vacaville, Dixon, Davis, Sacramento, Roseville, Rocklin, Auburn, Colfax, Emigrant Gap, Donner Summit",
+        "half_width_m": 10000,
+        "length_km": 257.4,
+        "route": [
+          [
+            38.06118,
+            -122.22635
+          ],
+          [
+            38.08133,
+            -122.23345
+          ],
+          [
+            38.1219,
+            -122.23034
+          ],
+          [
+            38.16245,
+            -122.2096
+          ],
+          [
+            38.2239,
+            -122.1275
+          ],
+          [
+            38.24951,
+            -122.07018
+          ],
+          [
+            38.29102,
+            -122.03504
+          ],
+          [
+            38.31471,
+            -122.03247
+          ],
+          [
+            38.33979,
+            -122.01405
+          ],
+          [
+            38.3536,
+            -121.97972
+          ],
+          [
+            38.52504,
+            -121.76466
+          ],
+          [
+            38.54444,
+            -121.72984
+          ],
+          [
+            38.57634,
+            -121.56425
+          ],
+          [
+            38.61472,
+            -121.53643
+          ],
+          [
+            38.63918,
+            -121.48934
+          ],
+          [
+            38.64339,
+            -121.4332
+          ],
+          [
+            38.63746,
+            -121.40879
+          ],
+          [
+            38.64779,
+            -121.37473
+          ],
+          [
+            38.73992,
+            -121.27395
+          ],
+          [
+            38.76464,
+            -121.25731
+          ],
+          [
+            38.86168,
+            -121.13517
+          ],
+          [
+            38.87662,
+            -121.12994
+          ],
+          [
+            38.88272,
+            -121.10466
+          ],
+          [
+            38.90241,
+            -121.07249
+          ],
+          [
+            38.94163,
+            -121.05056
+          ],
+          [
+            38.96501,
+            -121.02173
+          ],
+          [
+            39.02265,
+            -120.97875
+          ],
+          [
+            39.13252,
+            -120.93562
+          ],
+          [
+            39.15916,
+            -120.87716
+          ],
+          [
+            39.16947,
+            -120.87383
+          ],
+          [
+            39.18633,
+            -120.84565
+          ],
+          [
+            39.18887,
+            -120.82336
+          ],
+          [
+            39.20193,
+            -120.81197
+          ],
+          [
+            39.20326,
+            -120.79701
+          ],
+          [
+            39.21449,
+            -120.7773
+          ],
+          [
+            39.28058,
+            -120.71184
+          ],
+          [
+            39.33014,
+            -120.58784
+          ],
+          [
+            39.30434,
+            -120.53223
+          ],
+          [
+            39.31325,
+            -120.51396
+          ],
+          [
+            39.31373,
+            -120.44799
+          ],
+          [
+            39.32377,
+            -120.41509
+          ],
+          [
+            39.32657,
+            -120.37384
+          ],
+          [
+            39.3428,
+            -120.33459
+          ],
+          [
+            39.3414,
+            -120.31283
+          ],
+          [
+            39.3272,
+            -120.29843
+          ],
+          [
+            39.33152,
+            -120.25629
+          ],
+          [
+            39.32296,
+            -120.20227
+          ],
+          [
+            39.33219,
+            -120.18395
+          ]
+        ],
+        "route_source": {
+          "what": "OpenStreetMap: the ways with ref I 80 (highway motorway), the shortest path between the ends, simplified to 400 m (within 392 m of the mapped road)",
+          "licence": "ODbL 1.0 (OpenStreetMap contributors)",
+          "file": "norcal-latest.osm.pbf",
+          "sha256": "c65b09c1fc189785a75e78be54dbf86ae85a1fc92604f09460517018344f30e7",
+          "traced": "2026-12-08",
+          "tool": "citybuild region-route"
+        }
+      },
+      {
+        "name": "us50-sacramento-south-lake-tahoe",
+        "road": "US-50",
+        "from": "West Sacramento (I-80)",
+        "to": "South Lake Tahoe (the Y)",
+        "via": "Sacramento, Rancho Cordova, Folsom, El Dorado Hills, Placerville, Pollock Pines, Kyburz, Echo Summit",
+        "half_width_m": 10000,
+        "length_km": 165.5,
+        "route": [
+          [
+            38.5749,
+            -121.53737
+          ],
+          [
+            38.57686,
+            -121.52372
+          ],
+          [
+            38.56842,
+            -121.51142
+          ],
+          [
+            38.55038,
+            -121.42655
+          ],
+          [
+            38.56225,
+            -121.34555
+          ],
+          [
+            38.59434,
+            -121.28161
+          ],
+          [
+            38.60829,
+            -121.27201
+          ],
+          [
+            38.63904,
+            -121.2011
+          ],
+          [
+            38.64391,
+            -121.098
+          ],
+          [
+            38.65805,
+            -121.05348
+          ],
+          [
+            38.65409,
+            -121.03841
+          ],
+          [
+            38.66215,
+            -120.93868
+          ],
+          [
+            38.69034,
+            -120.90401
+          ],
+          [
+            38.70946,
+            -120.84161
+          ],
+          [
+            38.73032,
+            -120.81952
+          ],
+          [
+            38.73097,
+            -120.74882
+          ],
+          [
+            38.73842,
+            -120.7379
+          ],
+          [
+            38.74,
+            -120.69685
+          ],
+          [
+            38.73422,
+            -120.67032
+          ],
+          [
+            38.74375,
+            -120.65889
+          ],
+          [
+            38.74498,
+            -120.6261
+          ],
+          [
+            38.76741,
+            -120.55452
+          ],
+          [
+            38.75978,
+            -120.50924
+          ],
+          [
+            38.76672,
+            -120.49639
+          ],
+          [
+            38.76552,
+            -120.48036
+          ],
+          [
+            38.77652,
+            -120.46376
+          ],
+          [
+            38.7687,
+            -120.44605
+          ],
+          [
+            38.77628,
+            -120.40586
+          ],
+          [
+            38.76364,
+            -120.36069
+          ],
+          [
+            38.76408,
+            -120.32471
+          ],
+          [
+            38.7743,
+            -120.30014
+          ],
+          [
+            38.78419,
+            -120.23624
+          ],
+          [
+            38.78214,
+            -120.21867
+          ],
+          [
+            38.79099,
+            -120.19367
+          ],
+          [
+            38.78701,
+            -120.15753
+          ],
+          [
+            38.80863,
+            -120.13559
+          ],
+          [
+            38.81149,
+            -120.12101
+          ],
+          [
+            38.80219,
+            -120.12145
+          ],
+          [
+            38.80242,
+            -120.112
+          ],
+          [
+            38.82588,
+            -120.05439
+          ],
+          [
+            38.82314,
+            -120.04016
+          ],
+          [
+            38.81303,
+            -120.02992
+          ],
+          [
+            38.82509,
+            -120.02832
+          ],
+          [
+            38.84158,
+            -120.04278
+          ],
+          [
+            38.85719,
+            -120.01238
+          ],
+          [
+            38.89049,
+            -119.99979
+          ],
+          [
+            38.91572,
+            -120.00074
+          ]
+        ],
+        "route_source": {
+          "what": "OpenStreetMap: the ways with ref US 50 (highway motorway, trunk, primary), the shortest path between the ends, simplified to 400 m (within 399 m of the mapped road)",
+          "licence": "ODbL 1.0 (OpenStreetMap contributors)",
+          "file": "norcal-latest.osm.pbf",
+          "sha256": "c65b09c1fc189785a75e78be54dbf86ae85a1fc92604f09460517018344f30e7",
+          "traced": "2026-12-08",
+          "tool": "citybuild region-route"
+        },
+        "note": "Its cells near Sacramento are I-80's (an earlier area)."
+      },
+      {
+        "name": "ca120-manteca-big-oak-flat",
+        "road": "CA-120",
+        "from": "I-5 at Lathrop",
+        "to": "Yosemite's Big Oak Flat entrance",
+        "via": "Manteca, Escalon, Oakdale, Knights Ferry, Chinese Camp, Moccasin, Groveland, Buck Meadows",
+        "half_width_m": 10000,
+        "length_km": 152.5,
+        "route": [
+          [
+            37.79023,
+            -121.29054
+          ],
+          [
+            37.78338,
+            -121.26268
+          ],
+          [
+            37.78352,
+            -121.19326
+          ],
+          [
+            37.79755,
+            -121.1903
+          ],
+          [
+            37.79856,
+            -120.99946
+          ],
+          [
+            37.79427,
+            -120.98899
+          ],
+          [
+            37.79093,
+            -120.86869
+          ],
+          [
+            37.76665,
+            -120.84706
+          ],
+          [
+            37.77626,
+            -120.8163
+          ],
+          [
+            37.77672,
+            -120.77521
+          ],
+          [
+            37.78766,
+            -120.72958
+          ],
+          [
+            37.80672,
+            -120.71346
+          ],
+          [
+            37.8035,
+            -120.67532
+          ],
+          [
+            37.82387,
+            -120.63907
+          ],
+          [
+            37.84104,
+            -120.62272
+          ],
+          [
+            37.84978,
+            -120.5951
+          ],
+          [
+            37.84258,
+            -120.50949
+          ],
+          [
+            37.8802,
+            -120.50611
+          ],
+          [
+            37.89122,
+            -120.48832
+          ],
+          [
+            37.88143,
+            -120.47805
+          ],
+          [
+            37.87453,
+            -120.43432
+          ],
+          [
+            37.85182,
+            -120.41197
+          ],
+          [
+            37.84911,
+            -120.38964
+          ],
+          [
+            37.83936,
+            -120.37822
+          ],
+          [
+            37.81373,
+            -120.3055
+          ],
+          [
+            37.8163,
+            -120.29762
+          ],
+          [
+            37.82002,
+            -120.30714
+          ],
+          [
+            37.8195,
+            -120.28996
+          ],
+          [
+            37.82482,
+            -120.28448
+          ],
+          [
+            37.81422,
+            -120.27056
+          ],
+          [
+            37.83998,
+            -120.22544
+          ],
+          [
+            37.81353,
+            -120.12067
+          ],
+          [
+            37.8255,
+            -120.093
+          ],
+          [
+            37.81383,
+            -120.06616
+          ],
+          [
+            37.82508,
+            -120.02029
+          ],
+          [
+            37.82108,
+            -119.99579
+          ],
+          [
+            37.82941,
+            -119.983
+          ],
+          [
+            37.81579,
+            -119.94894
+          ],
+          [
+            37.82226,
+            -119.9158
+          ],
+          [
+            37.81099,
+            -119.90253
+          ],
+          [
+            37.816,
+            -119.877
+          ],
+          [
+            37.81043,
+            -119.87265
+          ]
+        ],
+        "route_source": {
+          "what": "OpenStreetMap: the ways with ref CA 120 (highway motorway, trunk, primary, secondary), the shortest path between the ends, simplified to 400 m (within 395 m of the mapped road)",
+          "licence": "ODbL 1.0 (OpenStreetMap contributors)",
+          "file": "norcal-latest.osm.pbf",
+          "sha256": "c65b09c1fc189785a75e78be54dbf86ae85a1fc92604f09460517018344f30e7",
+          "traced": "2026-12-08",
+          "tool": "citybuild region-route"
+        }
+      },
+      {
+        "name": "delta-antioch-sacramento",
+        "road": "CA-160",
+        "from": "Antioch",
+        "to": "Freeport, at Sacramento",
+        "via": "the Antioch Bridge, Sherman Island, Rio Vista, Isleton, Walnut Grove, Locke, Courtland, Hood",
+        "half_width_m": 10000,
+        "length_km": 75.5,
+        "route": [
+          [
+            38.00053,
+            -121.75498
+          ],
+          [
+            38.04851,
+            -121.75035
+          ],
+          [
+            38.05897,
+            -121.73842
+          ],
+          [
+            38.07904,
+            -121.73242
+          ],
+          [
+            38.0864,
+            -121.70769
+          ],
+          [
+            38.17084,
+            -121.6679
+          ],
+          [
+            38.17465,
+            -121.65832
+          ],
+          [
+            38.16199,
+            -121.61146
+          ],
+          [
+            38.16663,
+            -121.5969
+          ],
+          [
+            38.18738,
+            -121.58285
+          ],
+          [
+            38.19959,
+            -121.55962
+          ],
+          [
+            38.24088,
+            -121.55624
+          ],
+          [
+            38.2388,
+            -121.52974
+          ],
+          [
+            38.24647,
+            -121.51208
+          ],
+          [
+            38.25599,
+            -121.51629
+          ],
+          [
+            38.29659,
+            -121.56744
+          ],
+          [
+            38.3176,
+            -121.57909
+          ],
+          [
+            38.33555,
+            -121.56565
+          ],
+          [
+            38.33894,
+            -121.54433
+          ],
+          [
+            38.36115,
+            -121.52024
+          ],
+          [
+            38.37813,
+            -121.52354
+          ],
+          [
+            38.3871,
+            -121.51376
+          ],
+          [
+            38.40006,
+            -121.51216
+          ],
+          [
+            38.43143,
+            -121.5315
+          ],
+          [
+            38.43973,
+            -121.50282
+          ],
+          [
+            38.46291,
+            -121.5022
+          ]
+        ],
+        "route_source": {
+          "what": "OpenStreetMap: the ways with ref CA 160 (highway motorway, trunk, primary, secondary), the shortest path between the ends, simplified to 400 m (within 394 m of the mapped road)",
+          "licence": "ODbL 1.0 (OpenStreetMap contributors)",
+          "file": "norcal-latest.osm.pbf",
+          "sha256": "c65b09c1fc189785a75e78be54dbf86ae85a1fc92604f09460517018344f30e7",
+          "traced": "2026-12-08",
+          "tool": "citybuild region-route"
+        },
+        "note": "The Sacramento-San Joaquin Delta along CA-160 and the Sacramento River; its cells at Sacramento are I-80's and US-50's."
+      }
+    ]
+  },
+  "sources": {
+    "elevation": {
+      "service": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
+    },
+    "landfire": {
+      "service": "https://lfps.usgs.gov/arcgis/rest/services/Landfire_LF2024"
+    },
+    "nhd": {
+      "service": "https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer",
+      "layers": {
+        "waterbody": 9,
+        "area": 8,
+        "flowline": 3
+      }
+    },
+    "gnis": {
+      "files": [
+        "https://prd-tnm.s3.amazonaws.com/StagedProducts/GeographicNames/DomesticNames/DomesticNames_CA_Text.zip",
+        "https://prd-tnm.s3.amazonaws.com/StagedProducts/GeographicNames/DomesticNames/DomesticNames_NV_Text.zip"
+      ]
+    },
+    "osm": {
+      "overpass": "https://overpass-api.de/api/interpreter",
+      "extracts": [
+        "https://download.geofabrik.de/north-america/us/california/norcal/norcal-latest.osm.pbf",
+        "https://download.geofabrik.de/north-america/us/nevada/nevada-latest.osm.pbf"
+      ],
+      "note": "Roads and trails come from Geofabrik's northern California and Nevada extracts (OpenStreetMap, ODbL), downloaded once and read locally (pip install osmium); Lake Tahoe's east shore is in Nevada. Without extracts every chunk queries Overpass, which public servers allow only about twice at a time per address."
+    },
+    "aerial": {
+      "service": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer",
+      "res_m": 1.0,
+      "licence": "Public domain"
+    }
+  },
+  "domain": {
+    "land_lat": 38.5449,
+    "land_lon": -121.7405
+  }
+}
