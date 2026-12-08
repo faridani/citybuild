@@ -65,11 +65,20 @@ PALETTE = {  # name: (kind, base_color_linear, roughness[, glow]); no texture co
     'machine': ('steel', [.30, .32, .34], .40), 'kiosk': ('wood', [.35, .30, .26], .60),
     'gate': ('steel', [.58, .59, .60], .25), 'gate_top': ('glass', [.03, .035, .04], .15),
     # A hall in a landmark's shell (hall.py).
-    'nave_floor': ('terrazzo', [.46, .40, .32], .35), 'shop_floor': ('tile', [.30, .26, .21], .50), 'gallery_floor': ('wood', [.25, .17, .10], .55),
+    'nave_floor': ('terrazzo', [.42, .37, .30], .35), 'shop_floor': ('tile', [.30, .26, .21], .50), 'gallery_floor': ('wood', [.25, .17, .10], .55),
     'fascia': ('stone', [.55, .52, .45], .85), 'pier': ('stone', [.55, .52, .45], .85), 'trim': ('stone', [.62, .59, .51], .80),
     'frame_bronze': ('steel', [.10, .075, .05], .45), 'shop_base': ('stone', [.07, .065, .06], .50), 'shop_fascia': ('plaster', [.58, .55, .49], .80),
-    'column_iron': ('steel', [.11, .12, .11], .40), 'steel_dark': ('steel', [.12, .13, .12], .45), 'skylight': ('light', [.92, .95, 1.0], .30, .8),
+    'steel_dark': ('steel', [.12, .13, .12], .45), 'skylight_glass': ('glass', [.80, .84, .84], .04),
     'counter': ('wood', [.30, .20, .12], .55), 'counter_top': ('stone', [.50, .48, .44], .35), 'shelf': ('wood', [.32, .23, .15], .60),
+    'arcade': ('plaster', [.56, .49, .38], .80), 'cornice': ('stone', [.60, .55, .45], .75), 'balustrade': ('steel', [.06, .065, .06], .45),
+    'hall_plaster': ('plaster', [.58, .51, .40], .85), 'hall_ceiling': ('plaster', [.52, .46, .36], .85), 'stall_board': ('wood', [.04, .07, .05], .45),
+    'window_dark': ('plaster', [.025, .024, .022], .90), 'timber': ('wood', [.36, .22, .11], .55), 'seat': ('wood', [.28, .17, .09], .55),
+    'counter_wood': ('wood', [.42, .26, .13], .50), 'counter_wood_top': ('wood', [.30, .18, .09], .40), 'crate': ('wood', [.50, .38, .24], .75),
+    'produce_green': ('plaster', [.14, .22, .05], .60), 'produce_red': ('plaster', [.32, .05, .03], .50),
+    'produce_orange': ('plaster', [.52, .23, .04], .55), 'produce_yellow': ('plaster', [.55, .44, .10], .55),
+    'goods': ('plaster', [.48, .42, .34], .80), 'goods_light': ('plaster', [.68, .64, .55], .80), 'goods_dark': ('glass', [.08, .10, .07], .25),
+    'floor_border': ('terrazzo', [.17, .15, .12], .35), 'floor_inlay': ('steel', [.30, .21, .09], .35),
+    'floor_accent': ('terrazzo', [.36, .19, .11], .35), 'floor_light': ('terrazzo', [.55, .50, .42], .35),
 }
 GLB_PALETTE = {k: tuple(v[1:]) for k, v in PALETTE.items()}
 CEILING = lambda kind: RULES['ceiling_m'].get(kind, RULES['ceiling_m']['default'])

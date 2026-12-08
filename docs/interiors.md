@@ -64,7 +64,7 @@ datum. It is the same as tiles and landmark packages.
 | `collision.glb.gz` | walls, floors and fittings as closed solids |
 | `walkable.glb.gz` | the surfaces the cat may stand on: floors, treads, escalator inclines, platform tops |
 | `plan.geojson` | per level: spaces as volumes (polygon, floor and ceiling, kind), walls, openings, connectors and entries, with their sources |
-| `cuts.geojson` | `ground_opening` where the interior meets the ground surface (stair wells, lift shafts); `host_opening` where a host shell needs a door opened |
+| `cuts.geojson` | `ground_opening` where the interior meets the ground surface (stair wells, lift shafts); `host_opening` where a host shell needs a door or a roof light opened |
 | `instances.json.gz` | props from the street library a game already has, by its catalogue id: benches, planters, bins, lamps |
 | `props.glb.gz` | every other prop as a mesh of the package, in its frame: fare gates, shelves, counters, pews |
 | `preview/` | review renders and a plan sheet per level |
@@ -127,8 +127,14 @@ An entry is where the interior meets the outside: a street stair, a door, a lift
   most 0.22 m or a stair.
 - Its opening polygon is in `cuts.geojson`.
   - A `ground_opening` is a stair well or lift shaft through the ground surface.
-  - A `host_opening` is a door to open in a landmark shell. It adds `sill_m` and `top_m` (over the datum) and
-    `wall_thickness_m` at the opening, so the game can cut the shell's mesh. The Ferry Building and the Conservatory's
+  - A `host_opening` is an opening to cut in a landmark shell; `host_part` says where.
+    - `glass_line` (or another wall): a door. It adds `sill_m` and `top_m` (over the datum) and `wall_thickness_m` at
+      the opening.
+    - `roof`: a roof light. It adds `roof_m` (the lowest and highest height of the shell's roof over the polygon),
+      `frame_m` (the interior's curb, straddling the cut's edge by half that either way), `curb_m` (its foot and top)
+      and `ridge_m` (the glazing's ridge). The shell's roof is cut inside the polygon, and the interior's lantern
+      stands in the hole.
+    So the game can cut the shell's mesh. The Ferry Building and the Conservatory's
     meshes need these holes.
 
 ### Levels and spaces
@@ -340,7 +346,7 @@ shopfronts 3.3 m inside the facade, 5.7 m tall. `engine/interiors/hall.py` build
 **From OpenStreetMap** (`way/558731934`): the ground floor's spaces (the Grand Nave as one corridor, 48 shops, 7
 halls), its walls and its doors. The upper floors are hardly mapped and stay closed for now.
 
-**From rules** (`rules.hall` in `interior.json`):
+**From rules** (`rules.hall` in `interior.json`), with construction read from photographs of the nave (below):
 - **The interior zone** is the footprint less the arcade. Mapped spaces are cut to it; the unmapped rest becomes halls.
 - **The floor** is flush with the shell's arcade pavement.
 - **The glass line.** The shell's shopfront glass line becomes the interior's own glazing, bay for bay as the shell places
@@ -348,30 +354,81 @@ halls), its walls and its doors. The upper floors are hardly mapped and stay clo
   apart and 0.1 to 5.8 m up, with bronze frames (three mullions, two transoms), stone piers between and a fascia to the
   shops' ceiling.
 - **Doors.** OSM's doors within 4.5 m of the glass line (those on the facade too) move onto it. Where a mapped hall or
-  corridor meets the glass line with no door within 6 m, a rule door opens. Each door has a `host_opening` 1.8 by 2.8 m,
-  0.1 m thick (glass and frame).
-- **Shops** are one storey under the gallery level at 7.0 m, with ceilings at 6.6 m.
-  - On the nave, a hall or a corridor each shop has a storefront: a dark base, glass to 3 m between mullions, a door at
-    the middle, a blank board above and a fascia to the ceiling.
-  - Between shops are plaster partitions.
-  - Inside are a counter along the back and shelving on the side walls (props).
-- **The nave** rises to the eave less 0.5 m:
-  - a gallery 3 m deep on both sides at 7 m, with its slab edge, glass guards and a back wall with blank panels;
-  - iron columns along its edges every 5.4 m;
-  - steel trusses across every 5.4 m;
-  - a skylight down the middle (a `light` material and `skylight` anchors; the shell's roof over it is opaque, so the
-    game decides the daylight);
-  - globe pendants every 10.8 m.
+  corridor meets the glass line with no door within 6 m, a rule door opens. Each door has a `host_opening`
+  (`host_part` `glass_line`) 1.8 by 2.8 m, 0.1 m thick (glass and frame).
+- **The spine.** A line fitted through the middles of the nave's corridor (sections 2 to 10 m across, refitted
+  without those more than 1.5 m off it), with stations every bay (5.4 m) from its middle. Arches, windows, trusses and
+  the floor's strips keep this one rhythm wherever a wall runs with the spine.
+- **The arcade.** Round arches along the nave's edge: piers 1 m wide on the stations, arches 4.4 m wide springing at
+  3.9 m from stone imposts, in a wall 0.5 m thick on a dark plinth up to the gallery's slab at 6.6 m. In each arch,
+  what the space behind it calls for,
+  under a glazed fanlight (a transom, five spokes and an inner ring of bronze bars):
+  - **stalls** (shops without a café or restaurant tag): an open front with a warm wood counter 0.9 m high and 0.65 m
+    deep on a dark plinth, open crates heaped with produce on it, steel posts at its ends and a timber header with a
+    blank painted board;
+  - **glazed fronts** (cafés, restaurants, ice cream): a dark base, glass between bronze mullions, a 1.8 m door;
+  - **closed fronts** (toilets): plaster with a door;
+  - halls and corridors: an open arch.
+
+  Each shop's way in is a 1.0 m gap in its counter, or its door, in its widest arch on the nave. A shop on a hall or a
+  corridor has the same front to 3.0 m under a fascia with a blank board. Between shops are plaster partitions.
+- **The gallery** is 3 m deep over the shops on both sides at 7 m. Along the nave: a cornice on the slab's edge and an
+  iron balustrade 1.07 m high (square posts every 1.35 m, balusters every 0.15 m, a timber cap). Behind it: a plaster
+  wall to 13.2 m with tall round-headed windows between piers 2 m wide on the stations (sills 0.45 m up, springing
+  3.4 m up, 3.4 m wide): bronze frames, a mullion and glazing bars, a fanlight and a stone sill, and a dark room 0.8 m
+  behind (the upper floors stay closed). A cornice runs under the ceiling.
+- **The ceiling** is flat from the walls' top (13.2 m) and slopes up from the tall zone's narrowest half-width to the
+  lantern's curb, 0.9 m under the roof's top. It stays at least 0.35 m under the shell's roof (its hips at the ends).
+  Steel purlins run along it every 0.9 m.
+- **Trusses** stand at each station where the nave and its galleries are at most 16 m across (not at the crossing):
+  - a top chord under the ceiling;
+  - an arched bottom chord, springing 1.4 m under the walls' top on brackets and 1.0 m under the top chord in the
+    middle;
+  - posts and diagonals between.
+
+  Globe pendants hang 8.5 m up from every other truss.
+- **The lantern** is a skylight down the spine, 5 m wide, wherever the shell's roof over it is no more than 0.7 m under
+  its top (kept 0.2 m clear of that line). The shell's roof is a low hip, rising 0.16 from its eave to
+  `main_roof_top_m` (from `source-evidence.json`).
+  - It stands in a `host_opening` with `host_part` `roof`; the game cuts the shell's roof there.
+  - A steel curb 0.3 m wide straddles the cut's edge, from the ceiling's top to 0.25 m over the roof's highest point
+    there.
+  - Glass is pitched at 25 degrees to a ridge with hipped ends: real glass (`skylight_glass`), so daylight comes down
+    the nave.
+  - Glazing bars every 0.75 m, hips, a ridge and a purlin each side.
+  - A `skylight` light anchor runs down it for night.
+- **The floor** of the nave is a mosaic:
+  - a light terrazzo field with a dark border band 0.3 m wide, 0.55 m in from its edge, and a brass strip across it at
+    every station;
+  - at the crossing (the middle of the longest run of the spine where the nave is 4 m or more wider than its median),
+    a medallion up to 3.4 m in radius: dark and brass rings, a sixteen-point star in terracotta and dark, a dark centre
+    with a brass disc. It is an original pattern: no seal or emblem.
+- **Shops seen through the glass line** (from the shell's arcade outside) and from the nave:
+  - shelving units (1.25 m wide, 2.1 m high, goods on three of five boards) along their longest partition, and their
+    second longest above 40 m2;
+  - cafés and restaurants: a counter 1.3 m off the back and café tables with two chairs on a 2.2 m grid;
+  - stalls of 12 m2 or more: a market table with crates 2.6 m behind the counter;
+  - a pendant each.
+
+  Halls left over get market tables on a grid and pendants every 7.2 m (six at most).
 
 **Validation:**
-- all 63 spaces (48 shops, 14 halls, the nave) and all 11 entries reachable for the cat, in one connected piece;
+- all 63 spaces (48 shops, 14 halls, the nave) and all 11 entries reachable for the cat;
 - no vertex outside the shell's reservation;
-- triangles: `lod0` 82,378, `lod1` 17,032, `collision` 15,808, props 2,728.
+- one lantern 177.7 m long through one roof `host_opening`;
+- triangles: `lod0` 182,927, `lod1` 35,496, `collision` 22,966, props 96,126; 82 light anchors.
 
 **For the game:**
-- The shell's collision fills its interior zone with a solid block, which its generator makes. It must
-  go where this interior stands.
-- The shell's shopfront panes give way to the interior's, and the `host_opening`s cut its glass line.
+- The shell's collision fills its interior zone with a solid block, which its generator makes. It must go where this
+  interior stands.
+- The shell's shopfront panes give way to the interior's, and the `host_opening`s cut its glass line and its roof.
+
+**Photographs read for construction** (Wikimedia Commons; reference only):
+
+| Photograph | By | Licence |
+|---|---|---|
+| Restored interior of the San Francisco Ferry Building, 2003 | Centpacrr | CC BY-SA 3.0 |
+| SF Ferry Building Interior | PeterMa1234 | CC BY-SA 4.0 |
 
 ## Pilot
 
@@ -380,7 +437,7 @@ The pilot is five interiors, judged by the owner before anything scales.
 | Interior | From data | From rules |
 |---|---|---|
 | Powell Street Station (host none) | rooms, corridors and platforms on levels -3 to -1, 37 steps, escalators and lifts, entrances | depths, ceilings, columns, fare-gate lines, platform edges, tracks from the railway ways |
-| Ferry Building (host landmark) | 57 rooms (stalls) and 28 walls and doors on levels 0 and 1 | the nave and skylight, the arcade, fitted to the landmark shell (built, above) |
+| Ferry Building (host landmark) | 57 rooms (stalls) and 28 walls and doors on levels 0 and 1 | the nave, its arcade, gallery and lantern, stalls and shops, fitted to the landmark shell (built, above) |
 | Conservatory of Flowers (host landmark) | one entrance | the dome gallery and wings, beds, paths and the pond, fitted to the shell; seen through glass, so `lod1` matters from outside |
 | A church (host landmark) | none | nave, aisles, crossing, apse, pews, altar and choir loft on the shell's bays |
 | Ghirardelli Square (hosts tile buildings or landmarks) | 1 to 4 level-tagged shops per building | plaza-level shop and restaurant rooms behind the plaza doors |
