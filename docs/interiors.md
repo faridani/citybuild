@@ -163,8 +163,8 @@ turn them into reverb and ambience zones, and into the light transition at the e
 - The union of the spaces on a level is its floor, and that union's outline is the perimeter wall.
 - Edges two spaces share become partitions.
 - Mapped door nodes become openings.
-- Where the map gives none, each room gets one door on its longest edge shared with a corridor or hall, a public
-  one (no access restriction) where it has one.
+- Where the map gives none, each room gets one door on an edge shared with a corridor or hall: the most open one
+  (public, then with leave such as `access=permit`, which may stand open to the rest, then closed), then the longest.
 - A reachability check from the entries adds openings until every space connects.
 
 ### Connectors

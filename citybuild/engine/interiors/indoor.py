@@ -28,6 +28,13 @@ SELECT = tuple(f'{t}[{chr(34) + k + chr(34) if ":" in k else k}' + (f'~"{v}"' if
 SPACE = {'room': 'room', 'corridor': 'corridor', 'area': 'hall', 'level': 'hall'}
 # access values that close a space to the public (staff rooms, fenced passages): their spaces are closed, not unreachable
 RESTRICTED = ('no', 'private', 'permit', 'staff', 'employees', 'delivery', 'military', 'emergency')
+
+
+def openness(access):
+    """How open an access value leaves a space, for a rule door's choice: 2 public, 1 with leave (permit, delivery,
+    emergency: such a corridor may stand open to the station), 0 closed (no, private, staff)."""
+    a = str(access or '')
+    return 2 if a not in RESTRICTED else 1 if a in ('permit', 'delivery', 'emergency') else 0
 TRACKS = ('subway', 'light_rail', 'rail')
 
 
