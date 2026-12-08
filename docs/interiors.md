@@ -58,14 +58,15 @@ datum. It is the same as tiles and landmark packages.
 
 | File | What |
 |---|---|
-| `interior.json` | the manifest: identity, host, levels, entries, rules used, validation, sources, files with SHA-256 |
+| `interior.json` | the manifest: identity, host, levels, entries, light anchors, material palette, rules used, validation, sources, files with SHA-256 |
 | `lod0.glb.gz` | full interior: floors, walls, ceilings, stairs, fittings, light fittings, signs without lettering |
 | `lod1.glb.gz` | the same surfaces without fittings and props; for looking in through doors and glass |
 | `collision.glb.gz` | walls, floors and fittings as closed solids |
 | `walkable.glb.gz` | the surfaces the cat may stand on: floors, treads, escalator inclines, platform tops |
-| `plan.geojson` | spaces, walls, openings, connectors and entries per level, as polygons and lines with their sources |
+| `plan.geojson` | per level: spaces as volumes (polygon, floor and ceiling, kind), walls, openings, connectors and entries, with their sources |
 | `cuts.geojson` | `ground_opening` where the interior meets the ground surface (stair wells, lift shafts); `host_opening` where a host shell needs a door opened |
-| `instances.json.gz` | props by reference to a library: benches, fare gates, shelves, planters, pews |
+| `instances.json.gz` | props from the street library a game already has, by its catalogue id: benches, planters, bins, lamps |
+| `props.glb.gz` | every other prop as a mesh of the package, in its frame: fare gates, shelves, counters, pews |
 | `preview/` | review renders and a plan sheet per level |
 
 An interior with host `none` cuts the ground only at its `ground_opening`s. A station under a plaza leaves the plaza
@@ -88,14 +89,23 @@ whole apart from its stairs: this is the opposite of a landmark's reservation.
   ],
   "entries": [
     {"id": "hallidie-plaza", "kind": "street_stair", "level": -1,
-     "outdoor_anchor_enu_m": [2201.4, 3255.0, -8.3], "inside_enu_m": [2206.0, 3262.1, -14.0],
+     "outdoor_anchor_enu_m": [2201.4, 3255.0, -8.3], "outdoor_floor_m": -8.3, "inside_enu_m": [2206.0, 3262.1, -14.0],
      "facing_degrees_enu": 57.0, "clear_width_m": 3.6, "clear_height_m": 2.4,
      "opening": "cuts.geojson#hallidie-plaza", "source": "OSM railway=subway_entrance node/...; steps way/..."}
   ],
+  "lights": [
+    {"id": "concourse-strip-3", "kind": "ceiling_line", "space": "concourse-hall",
+     "from_enu_m": [2190.0, 3270.0, -9.6], "to_enu_m": [2260.0, 3300.0, -9.6], "direction": [0, 0, -1],
+     "intensity": "medium", "colour_temperature_k": 4000}
+  ],
+  "materials": {
+    "concourse_floor": {"kind": "terrazzo", "base_color_linear": [0.42, 0.40, 0.37], "roughness": 0.55},
+    "platform_wall": {"kind": "tile", "base_color_linear": [0.55, 0.54, 0.50], "roughness": 0.35}
+  },
   "rules": {"wall_m": 0.30, "partition_m": 0.12, "door_clear_width_m": 0.91, "door_clear_height_m": 2.13,
             "stair_riser_m": 0.170, "stair_tread_m": 0.300, "handrail_m": 0.90, "guard_m": 1.07,
             "escalator_incline_degrees": 30, "platform_edge_strip_m": 0.61},
-  "validation": {"cat": {"radius_m": 0.15, "step_m": 0.22, "walkable_degrees": 44, "clearance_m": 0.30},
+  "validation": {"cat": {"radius_m": 0.105, "half_height_m": 0.23, "step_m": 0.22, "walkable_degrees": 44, "clearance_m": 0.46},
                  "reachable_spaces": "34/34", "stairs_ok": true, "closed": true, "outside_host": 0},
   "lod": {"lod0_within_m": 60, "lod1_within_m": 150},
   "sources": [{"what": "indoor mapping", "url": "https://www.openstreetmap.org/", "licence": "ODbL 1.0"}],
@@ -113,7 +123,13 @@ An entry is where the interior meets the outside: a street stair, a door, a lift
 - It carries the facing: the direction walked going in.
 - It carries the clear opening's width and height. The game uses these to place a portal (an enter and exit volume
   and a light transition) and, with a landmark host, to open the host's door.
+- It carries the outdoor floor height at the anchor (`outdoor_floor_m`). The game checks that going in is a step of at
+  most 0.22 m or a stair.
 - Its opening polygon is in `cuts.geojson`.
+  - A `ground_opening` is a stair well or lift shaft through the ground surface.
+  - A `host_opening` is a door to open in a landmark shell. It adds `sill_m` and `top_m` (over the datum) and
+    `wall_thickness_m` at the opening, so the game can cut the shell's mesh. The Ferry Building and the Conservatory's
+    meshes need these holes.
 
 ### Levels and spaces
 
@@ -122,8 +138,11 @@ Levels come from OSM `level` and `repeat_on`. Floor heights come from:
 - published figures for stations where they exist, else a rule (about 6 m per level), below ground
 
 Spaces are OSM rooms, corridors and areas per level. Without them, spaces are rule-made: a nave and aisles on a
-church's bays, galleries in a glasshouse's wings, a hall behind a storefront. Each space records its kind, floor,
-ceiling and source.
+church's bays, galleries in a glasshouse's wings, a hall behind a storefront.
+
+Each space is a volume in `plan.geojson`: a polygon with `floor_m`, `ceiling_m`, a `kind` and its source. The kinds
+are `platform`, `concourse`, `corridor`, `hall`, `shop`, `room`, `nave`, `aisle`, `gallery` and `stair`. A game can
+turn them into reverb and ambience zones, and into the light transition at the entries.
 
 ### Walls and openings
 
@@ -149,16 +168,34 @@ receipt says so. Lifts are walkable at each landing.
 
 ### Light and signs
 
-- **Light anchors:** ceiling lines (strip lights, skylights), pendants and lamp points, with a colour temperature hint.
-- **Signs:** panels with no lettering and no brand. Shop names from OpenStreetMap never enter a package. A shop is a
-  room of its category with generic fittings.
+- **Light anchors** (`lights` in `interior.json`) are where the fixtures are, so a game can light the interior at
+  run time. Each has:
+  - a `kind`: `ceiling_line`, `strip`, `pendant`, `wall_lamp`, `skylight` or `sign_glow`
+  - its position: a point, or from and to for a line
+  - a `direction`
+  - a rough `intensity`: low, medium or high
+  - a `colour_temperature_k`
+  - the `space` it lights
+- **Signs:** panels with no lettering and no brand; an emissive sign face is blank. Shop names from OpenStreetMap
+  never enter a package. A shop is a room of its category with generic fittings.
+
+### Materials and props
+
+- **Materials:** as in landmark packages, `interior.json` holds a palette. Each material has a `kind` (`tile`,
+  `terrazzo`, `concrete`, `glass`, `steel`, `wood`, `plaster` or `stone`), a `base_color_linear` and a `roughness`, so a
+  game can map it onto its own materials. No texture comes from a photograph.
+- **Props:** a prop the street library already has is referenced by its catalogue id in `instances.json.gz`, so a game
+  that imported the library has it. Every other prop is a mesh in `props.glb.gz`, in the package's frame, so nothing is
+  missing at import.
 
 ## Validation
 
 Each package records its results, and a package that fails is not installed.
 
-- **Reachability for the cat:** a capsule of radius 0.15 m, steps up to 0.22 m, slopes up to 44 degrees, and 0.30 m of
-  clear height. It must reach every space from every entry over the walkable surfaces. Unreachable spaces are listed.
+- **Reachability for the cat:** a capsule of radius 0.105 m and half-height 0.23 m (0.46 m tall, and it cannot
+  crouch), steps up to 0.22 m, and slopes up to 44 degrees. Clear height is 0.46 m. It must reach every space from every
+  entry over the walkable surfaces. Unreachable spaces are listed.
+- **Entries:** the step from `outdoor_floor_m` to the first floor inside is at most 0.22 m, or a stair.
 - **Stairs** within the game's check; escalator inclines at most 30 degrees.
 - **Closure:** no gap wider than the capsule into a wall cavity or the space between floors.
 - **Placement:**
