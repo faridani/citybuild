@@ -31,7 +31,8 @@ Each chunk (`region/<chunk>/`) holds:
 - water from NHDPlus HR: lakes flat at the DEM's own height inside them (3DEP is hydro-flattened; the shore itself
   reads the bank, which had put Lake Tahoe 0.9 m high), river areas and streams on the terrain, glaciers as snow. The
   flattened DEM ends a lake in a bank metres above the water: within 20 m of a lake, banks up to 6 m shelve down to it
-  (cliffs from 10 m stay), and gentle open ground within 30 m of a lake is beach sand, fading out 15 m under the water;
+  (cliffs from 10 m stay), and gentle open ground within 12 m of a lake is beach sand, fading out 10 m under the water;
+  roads, streams and trees stand on the terrain mesh as drawn (its LOD0 triangles), not on the finer DEM;
 - roads, tracks and trails from OpenStreetMap as draped ribbons;
 - tree instances from LANDFIRE tree cover and height (or from the lidar canopy with `--trees lidar`);
 - GNIS names, with the DEM's elevation at the point (the GNIS text files no longer carry one);
