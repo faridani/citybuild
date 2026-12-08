@@ -155,7 +155,8 @@ print(json.dumps({"reach": v["reachable_spaces"], "unreachable": v["unreachable"
     def test_a_building_with_too_little_indoor_mapping_is_skipped(self):
         """Stairs, lifts and doors but no space with a level (as at the Main Library): no package, only skipped.json
         with what the map has, and an earlier try's outputs gone; and a plan sheet never needs a level to write into
-        preview/."""
+        preview/. A building whose mapped rooms are all above ground (as at the Salesforce Transit Center) is skipped
+        with that reason, naming the workspace's landmark shell built from the same OSM way."""
         code = '''import sys;sys.path.insert(0,".")
 import json, numpy as np, build, package
 from common import OUT
@@ -172,14 +173,27 @@ folder.mkdir(parents=True); (folder / "plan.geojson").write_text("{}"); (folder 
 osm = OUT / "osm.json"; osm.write_text("{}")
 doc = package.skip(it, "lib-interior", "way/9", {"building": "civic", "amenity": "library", "name": "x"}, osm, d)
 package.sheet(it, {}, {}, OUT / "empty-interior")
+import indoor
+from common import LANDMARKS
+shell = LANDMARKS / "x-osm"; shell.mkdir(parents=True)
+(shell / "landmark.json").write_text(json.dumps({"sources": [{"url": "https://www.openstreetmap.org/way/9"}]}))
+els = [{"type": "way", "id": 20, "tags": {"indoor": "room", "level": "2"}, "geometry": [{"lat": 37.7596 + y / 111000, "lon": -122.4269 + x / 88020}
+       for x, y in ((2, 2), (8, 2), (8, 8), (2, 8), (2, 2))]},
+       {"type": "node", "id": 21, "lat": 37.7596 + 5 / 111000, "lon": -122.4269 + 20 / 88020, "tags": {"indoor": "room", "level": "1"}}]
+c = indoor.census(els, box(0, 0, 40, 20))
+up = package.skip(it, "up-interior", "way/9", {"building": "transportation"}, osm, d, c)
 print(json.dumps({"spaces": len(it.space), "files": sorted(p.name for p in folder.iterdir()), "mapped": doc["mapped"], "building": doc["building"],
-                  "preview": (OUT / "empty-interior" / "preview").is_dir()}))'''
+                  "preview": (OUT / "empty-interior" / "preview").is_dir(), "census": c, "reason": up["reason"], "shells": up["shells"]}))'''
         out = json.loads(run(code, self.ws).strip().split('\n')[-1])
         self.assertEqual(out['spaces'], 0)
         self.assertEqual(out['files'], ['skipped.json'])                       # the earlier try's plan and cuts are gone
         self.assertEqual(out['mapped']['connectors'], 1)
         self.assertEqual(out['building'], {'amenity': 'library', 'building': 'civic'})   # tags only: no name
         self.assertTrue(out['preview'])
+        self.assertEqual(out['census'], {'areas_below_ground': 0, 'areas_level_0_or_above': 1, 'areas_without_level': 0, 'points': 1,
+                                         'areas_of_other_buildings': 0})
+        self.assertIn('at level 0 or above', out['reason'])
+        self.assertEqual(out['shells'], ['x-osm'])
 
     def test_an_island_platform_opens_onto_its_trackways(self):
         """An island platform mapped as two halves, a heavy-metro track on each side and a stair from the street: the

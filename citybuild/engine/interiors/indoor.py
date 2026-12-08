@@ -97,6 +97,26 @@ def geometry(e):
     return LineString(pts) if len(pts) >= 2 else None
 
 
+def census(elements, outline, near=25.):
+    """What an element list maps indoors, for a building that cannot be built (and to compare with a survey's counts):
+    areas (rooms, corridors, halls) in the building by level (below ground, level 0 or above, none), rooms mapped as
+    points, and areas of other buildings in the query's box."""
+    zone = outline.buffer(near)
+    c = {'areas_below_ground': 0, 'areas_level_0_or_above': 0, 'areas_without_level': 0, 'points': 0, 'areas_of_other_buildings': 0}
+    for e in elements:
+        t = e.get('tags', {})
+        g = geometry(e) if t.get('indoor') in ('room', 'corridor', 'area', 'level') else None
+        if g is None or g.is_empty:
+            continue
+        if e['type'] == 'node':
+            c['points'] += bool(g.intersects(zone))
+        elif g.geom_type in ('Polygon', 'MultiPolygon'):
+            lv = levels(t.get('level'))
+            c['areas_of_other_buildings' if not g.intersects(zone) else 'areas_without_level' if not lv
+              else 'areas_below_ground' if lv[0] < 0 else 'areas_level_0_or_above'] += 1
+    return c
+
+
 def parse(elements, outline, near=25.):
     """Everything within near metres of the outline, by kind; each item keeps its OSM key and the tags the build uses."""
     zone = outline.buffer(near)

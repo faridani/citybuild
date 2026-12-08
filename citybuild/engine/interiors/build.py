@@ -1031,7 +1031,7 @@ def main():
         it.levels(); it.spaces()
         if not it.space:
             import package
-            package.skip(it, pid, a.osm, tags, path, data)    # nothing to build from the map: say so, and stop
+            package.skip(it, pid, a.osm, tags, path, data, indoor.census(elements, outline))   # nothing to build: say why, and stop
             return
         it.tracks(); it.connectors(); it.build_connectors(); it.landings(); it.build_lifts()
         it.find_entries(); it.street_entries(); it.build_levels(); it.fittings()
