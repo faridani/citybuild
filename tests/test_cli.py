@@ -88,6 +88,32 @@ class Engine(unittest.TestCase):
         for path in ENGINE.rglob('*.py'):
             py_compile.compile(str(path), doraise=True, cfile=str(Path(tempfile.gettempdir()) / 'citybuild-compile.pyc'))
 
+    def test_cut_holds_every_vertex(self):
+        """A package's cut grows just where vertices reach past it (facade trim at a corner), and the reservation holds it."""
+        import gzip, struct
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            (ws / 'citybuild.json').write_text((ENGINE.parent / 'cities' / 'san-francisco.json').read_text())
+            (ws / 'data').mkdir()
+            __import__('numpy').save(ws / 'data' / 'elevation-cm.npy', __import__('numpy').zeros((4, 4), 'int16'))   # m2_common reads the grid on import
+            # A glTF holding only positions (X east, Y up, Z south): a square 0..10 and two points just past its corner.
+            pts = [(0, 0, 0), (10, 0, 0), (10, 0, -10), (0, 0, -10), (10.2, 5, -10.1), (10.25, 5, -9.9)]
+            blob = struct.pack('<' + 'f' * 18, *[c for p in pts for c in p])
+            doc = json.dumps({'asset': {'version': '2.0'}, 'buffers': [{'byteLength': len(blob)}], 'bufferViews': [{'buffer': 0, 'byteLength': len(blob)}],
+                              'accessors': [{'bufferView': 0, 'componentType': 5126, 'count': 6, 'type': 'VEC3'}],
+                              'meshes': [{'primitives': [{'attributes': {'POSITION': 0}}]}], 'nodes': [{'mesh': 0}]}).encode()
+            doc += b' ' * (-len(doc) % 4)
+            raw = struct.pack('<III', 0x46546C67, 2, 28 + len(doc) + len(blob)) + struct.pack('<II', len(doc), 0x4E4F534A) + doc + struct.pack('<II', len(blob), 0x004E4942) + blob
+            (ws / 'lod0.glb.gz').write_bytes(gzip.compress(raw))
+            code = ('import sys,json;sys.path.insert(0,".");import m2_common as m;from shapely.geometry import box,mapping,shape;from pathlib import Path\n'
+                    f'f={{"lod0":{{"file":"lod0.glb.gz"}}}};folder=Path(r"{ws}")\n'
+                    'c,r,n=m.hold_vertices(folder,f,[0,0,0],mapping(box(0,0,10,10)),mapping(box(-1,-1,11,11)))\n'
+                    'c2,r2,n2=m.hold_vertices(folder,f,[0,0,0],mapping(box(-1,-1,11,11)),mapping(box(-2,-2,12,12)))\n'
+                    'c=shape(c);print(n,n2,c.contains(shape({"type":"Point","coordinates":[10.25,9.9]})),round(c.area-100,2)<1,shape(r).contains(c),shape(c2).equals(box(-1,-1,11,11)))')
+            env = {**__import__('os').environ, 'CITYBUILD_WORKSPACE': str(ws)}
+            out = subprocess.run([sys.executable, '-B', '-c', code], cwd=str(ENGINE / 'openbuild'), env=env, capture_output=True, text=True, check=True).stdout.split()
+            self.assertEqual(out, ['2', '0', 'True', 'True', 'True', 'True'])   # 2 held, the cut grew less than 1 m2; none outside: unchanged
+
     def test_interesting_buildings(self):
         sys.path.insert(0, str(ENGINE / 'openbuild'))
         from interest import reasons

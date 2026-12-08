@@ -90,6 +90,27 @@ class Frame(Model):
  def local(self,p):
   p=np.asarray(p,float);q=p[:,:2]-self.origin[:2]-self.offset;return np.column_stack([q@self.right,q@self.along])
 
+def hold_vertices(folder,files,origin,cut,reservation):
+ """The cut, and the reservation around it, grown to hold every vertex of the package's files. Facade trim at a corner
+ (cornices, string courses) can reach a few centimetres past a 0.5 m mitred cut where the mitre bevels, and a validator
+ refuses any vertex outside the cut. Vertices outside are grouped (within 2 m of one another); each group's hull, 3 cm
+ out, joins the cut, which keeps its shape everywhere else. Returns (cut, reservation, vertices outside) as mappings."""
+ import shapely,landmark_validate as lv
+ c=shape(cut);r=shape(reservation);out=[]
+ for rec in files.values():
+  d,arr=lv.glb(folder/rec['file'])
+  for m in d['meshes']:
+   for prim in m['primitives']:
+    p=arr(prim['attributes']['POSITION']).astype(float);xy=np.column_stack([p[:,0]+origin[0],origin[1]-p[:,2]])
+    bad=~shapely.intersects_xy(c.buffer(.002),xy[:,0],xy[:,1])
+    if bad.any():out.append(xy[bad])
+ if not out:return cut,reservation,0
+ pts=np.unique(np.round(np.concatenate(out),3),axis=0);groups=unary_union([Point(q).buffer(1.) for q in pts])
+ hulls=[shapely.MultiPoint([q for q in pts if g.contains(Point(q))]).convex_hull.buffer(.03) for g in getattr(groups,'geoms',[groups])]
+ c=unary_union([c]+hulls)
+ if not r.contains(c):r=unary_union([r,c.buffer(.01)])
+ return mapping(c),mapping(r),len(pts)
+
 def export_package(folder,source,build,notes=(),roads=None):
  priority();start=time.perf_counter();folder=Path(folder);folder.mkdir(parents=True,exist_ok=True);files={};origin=source['origin_enu_m'];right=source.get('right_enu',[1,0]);along=source.get('along_enu',[0,1])
  for lod in range(4):
@@ -97,9 +118,11 @@ def export_package(folder,source,build,notes=(),roads=None):
  for role,mode in (('collision','collision'),('surfaces_collision','surface')):
   m=Model(source['id']+'_'+role,origin,folder,right,along);build(m,3,mode);files[role]=m.write('surfaces-collision' if mode=='surface' else 'collision')
  g=roads or {'roads':[],'intersections':[],'connections':[],'note':'No vehicle through-route inside this landmark; walking/plaza collision supplied separately.'};(folder/'roads.json.gz').write_bytes(gzip.compress(json.dumps(g,separators=(',',':')).encode(),6,mtime=0))
+ # Every vertex inside the cut (hold_vertices): where facade trim reaches past it, the cut and reservation grow just there.
+ source['cut'],source['reservation']['footprint'],held=hold_vertices(folder,files,origin,source['cut'],source['reservation']['footprint'])
  cut=source['cut'];save(folder/'cut.geojson',{'type':'FeatureCollection','coordinate_system':'global ENU metres; not RFC7946 longitude/latitude','features':[{'type':'Feature','properties':{'id':source['id'],'omit':['generated_buildings','generated_roads','generated_props'],'terrain_policy':source.get('terrain_policy','Retain underlying terrain; landmark foundations and separate paved collision seat on it.')},'geometry':cut}]})
  a,c=files['lod0']['bounds_gltf_m'];o=origin;bounds=[[o[0]+a[0],o[1]-c[2],o[2]+a[1]],[o[0]+c[0],o[1]-a[2],o[2]+c[1]]]
- manifest={'schema':'citybuild-landmark/1','id':source['id'],'name':source['name'],'done':False,'status':'Awaiting exported-geometry and capture review','reservation_id':source['reservation']['id'],'reservation_footprint':source['reservation']['footprint'],'reservation_note':source.get('reservation_note'),'position_enu_m':origin,'heading_degrees_enu':math.degrees(math.atan2(along[1],along[0])),'mesh_heading_degrees_enu':0,'placement_note':'GLB X east,Y up,Z south; local to position_enu_m, already oriented. Do not apply heading twice.','bounds_enu_m':bounds,'files':files,'triangles_per_lod':{k:v['triangles'] for k,v in files.items()},'materials':{k:{'base_color_linear':v[0],'roughness':v[1]} for k,v in PALETTE.items() if k in files['lod0']['materials']},'sources':source['sources'],'source_dimensions':source.get('dimensions',[]),'authored_dimensions':source.get('authored_dimensions',{}),'foundation_samples':source.get('foundation_samples',[]),'road_fragment':'roads.json.gz','cut':'cut.geojson','limitations':list(notes)+['Unreal import, runtime driving/walking and performance are unverified: the task forbids engine runs.'],'seconds':round(time.perf_counter()-start,3),'generator_files':source.get('generator_files',[])}
+ manifest={'schema':'citybuild-landmark/1','id':source['id'],'name':source['name'],'done':False,'status':'Awaiting exported-geometry and capture review','reservation_id':source['reservation']['id'],'reservation_footprint':source['reservation']['footprint'],'reservation_note':(source.get('reservation_note') or '')+f' The cut and reservation grow to hold {"1 vertex" if held==1 else str(held)+" vertices"} that reached past them (facade trim at a corner, as a rule).' if held else source.get('reservation_note'),'position_enu_m':origin,'heading_degrees_enu':math.degrees(math.atan2(along[1],along[0])),'mesh_heading_degrees_enu':0,'placement_note':'GLB X east,Y up,Z south; local to position_enu_m, already oriented. Do not apply heading twice.','bounds_enu_m':bounds,'files':files,'triangles_per_lod':{k:v['triangles'] for k,v in files.items()},'materials':{k:{'base_color_linear':v[0],'roughness':v[1]} for k,v in PALETTE.items() if k in files['lod0']['materials']},'sources':source['sources'],'source_dimensions':source.get('dimensions',[]),'authored_dimensions':source.get('authored_dimensions',{}),'foundation_samples':source.get('foundation_samples',[]),'road_fragment':'roads.json.gz','cut':'cut.geojson','limitations':list(notes)+['Unreal import, runtime driving/walking and performance are unverified: the task forbids engine runs.'],'seconds':round(time.perf_counter()-start,3),'generator_files':source.get('generator_files',[])}
  instances=folder/'instances.json.gz'
  if instances.exists():
   records=read(instances);catalog=read(STREETLIB/'catalogue.json');assets={a['id']:a for a in catalog['assets']};dependencies={};instance_bounds=[]
