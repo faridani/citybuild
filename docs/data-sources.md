@@ -12,7 +12,7 @@ dataset identifiers, columns and query parameters.
 | [OpenStreetMap (Overpass API)](https://www.openstreetmap.org/) | ODbL 1.0; attribution: (c) OpenStreetMap contributors | streets and their lanes, widths, surfaces and signals; buildings and building:part (3D massing for OpenBuild); parks, landuse, water, coastline; trees, street furniture, transit routes; the county boundary | * |
 | [USGS 3DEP elevation (3DEPElevation ImageServer)](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) | Public domain (US Government work) | the 2 m terrain grid under every road, building and park | * |
 | [USGS Elevation Point Query Service](https://epqs.nationalmap.gov/v1/json) | Public domain (US Government work) | spot heights that the data validation compares with the grid | * |
-| [USGS 3DEP lidar point clouds (Entwine Point Tiles on AWS): CA_SanFrancisco_1_B23; CA_AlamedaCo_1/2/3_2021; fallbacks for the East Bay: USGS_LPC_CA_NoCAL_Wildfires_B5b_2018, ARRA-CA_SanFranCoast_2010](https://s3-us-west-2.amazonaws.com/usgs-lidar-public/) | Public domain (US Government work) | measured roofs (flat, shed, gable, gambrel, hip, pyramid, mansard, or the measured surface), the levels of stepped buildings, tree crowns, unmapped raised structures, the open-ground terrain option and the quality report (citybuild lidar, quality); landmark heights, roof shapes, dome profiles and fit scores, suspension bridge and lattice tower dimensions (citybuild openbuild, structure) | san-francisco, east-bay |
+| [USGS 3DEP lidar point clouds (Entwine Point Tiles on AWS): CA_SanFrancisco_1_B23; CA_AlamedaCo_1/2/3_2021; fallbacks for the East Bay: USGS_LPC_CA_NoCAL_Wildfires_B5b_2018, ARRA-CA_SanFranCoast_2010; Marin: USGS_LPC_CA_NoCal_Wildfires_B5b_QL1_2018, fallbacks USGS_LPC_CA_WestCoastElNinoUTM10_2016_LAS_2017, ARRA-CA_GoldenGate_2010](https://s3-us-west-2.amazonaws.com/usgs-lidar-public/) | Public domain (US Government work) | measured roofs (flat, shed, gable, gambrel, hip, pyramid, mansard, or the measured surface), the levels of stepped buildings, tree crowns, unmapped raised structures, the open-ground terrain option and the quality report (citybuild lidar, quality); landmark heights, roof shapes, dome profiles and fit scores, suspension bridge and lattice tower dimensions (citybuild openbuild, structure) | san-francisco, east-bay, marin |
 | [DataSF: Building Footprints (ynuv-fyni)](https://data.sfgov.org/d/ynuv-fyni) | PDDL 1.0 | footprints with the city's 2010 lidar median and maximum roof heights and ground elevation | san-francisco |
 | [DataSF: Assessor Historical Secured Property Tax Rolls (wv5m-vpq2), latest closed roll](https://data.sfgov.org/d/wv5m-vpq2) | PDDL 1.0 | year built, storeys and use per parcel (building characteristics only; no owner, sale or value fields are requested), which choose a building's architectural style | san-francisco |
 | [DataSF: Land Use 2023 (fdfd-xptc)](https://data.sfgov.org/d/fdfd-xptc) | PDDL 1.0 | residential, retail and industrial use per parcel: shop fronts and facade style | san-francisco |
@@ -46,6 +46,14 @@ dataset identifiers, columns and query parameters.
   the survey and keep OpenStreetMap levels or the 2-storey default. Its land includes every island the OpenStreetMap coastline draws
   inside the seven cities (`domain.coastline_islands`): Alameda, Coast Guard Island, Ballena Isle and a San Leandro
   Bay islet, not only the two islands listed by a point.
+- **Marin.** `cities/marin.json` builds south Marin the same way: the Marin Headlands, Sausalito, Marin City,
+  Strawberry, the south of Mill Valley, Tiburon, Belvedere and Angel Island. Its land is Marin County's (OSM's
+  administrative boundary, admin_level 6), so Marin City, Strawberry and the Headlands come in without city limits and
+  San Francisco's islands stay out; every island the coastline draws inside the county counts. The 2018 Northern
+  California wildfire survey (block 5b, quality level 1) covers 97% of the frame; San Francisco's 2023 survey, the 2016
+  West Coast El Nino survey and the 2010 Golden Gate survey fill its gaps in that order. The frame starts 6 km north
+  of the origin, inside San Francisco's frame, so its domain also carries the Golden Gate Bridge corridor: at the
+  bridge's north end the tiles of both workspaces hold the corridor, and Marin's also hold the Marin shore.
 - **Regional mode.** `citybuild region` (config `cities/tahoe-yosemite.json`) reads the 3DEP DEM, LANDFIRE 2024,
   NHDPlus HR, GNIS and OpenStreetMap per 4 km chunk, each response cached with its receipt (URL, time, SHA-256) and
   listed in the chunk's manifest; see [regional.md](regional.md).
