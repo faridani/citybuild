@@ -1,12 +1,14 @@
 """What differs between the Blender releases citybuild renders with (4.5 LTS and 5.0).
 
-Blender 5.0 renamed the physically based sky: 'NISHITA' became 'MULTIPLE_SCATTERING', beside a new
-'SINGLE_SCATTERING', and the sky's dust_density became aerosol_density. Old socket names such as 'Fac' (now
-'Factor') still find their sockets. 5.0's compositor is a node group (scene.compositing_node_group) without the
-Composite, MixRGB and Math nodes; no render here uses the compositor.
+Blender 5.0 names Nishita's sky (a single-scattering model) 'SINGLE_SCATTERING', beside a new
+'MULTIPLE_SCATTERING' model, and the sky's dust_density became aerosol_density. With the renders' settings,
+5.0's single-scattering sky matches 4.5's Nishita within a few levels of 255. The multiple-scattering model turns
+the sky and the ground's fill light blue, and it loses the warm band of haze at the horizon. Old socket names such
+as 'Fac' (now 'Factor') still find their sockets. 5.0's compositor is a node group (scene.compositing_node_group)
+without the Composite, MixRGB and Math nodes; no render here uses the compositor.
 """
 
-SKY_TYPES = ('NISHITA', 'MULTIPLE_SCATTERING')            # the physically based sky, up to 4.5 and from 5.0
+SKY_TYPES = ('NISHITA', 'SINGLE_SCATTERING')              # Nishita's sky, up to 4.5 and from 5.0
 ALIASES = {'dust_density': ('dust_density', 'aerosol_density')}
 
 

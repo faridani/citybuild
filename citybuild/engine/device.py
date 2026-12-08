@@ -10,7 +10,17 @@ GPU_ORDER = ['OPTIX', 'CUDA', 'METAL', 'HIP', 'ONEAPI']
 
 
 def configure(scene):
-    """Set the scene to render with Cycles on the requested device; returns the backend used ('CPU' or a GPU type)."""
+    """Set the scene to render with Cycles on the requested device; returns the backend used ('CPU' or a GPU type).
+    Warns when this Blender has no denoiser: the renders then keep their sampling noise."""
+    used = _device(scene)
+    if not scene.cycles.denoiser:
+        print("WARNING: this Blender has no denoiser (its Cycles was built without OpenImageDenoise, as in some Linux "
+              "distributions' packages): renders keep their sampling noise. Render with more samples, or with a Blender "
+              'from blender.org.', flush=True)
+    return used
+
+
+def _device(scene):
     import bpy
     want = (os.environ.get('CITYBUILD_DEVICE') or 'auto').upper()
     threads = int(os.environ.get('CITYBUILD_THREADS') or 0)
