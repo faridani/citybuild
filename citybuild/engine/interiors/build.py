@@ -81,6 +81,18 @@ PALETTE = {  # name: (kind, base_color_linear, roughness[, glow]); no texture co
     'produce_orange_deep': ('plaster', [.42, .15, .03], .55), 'produce_yellow_deep': ('plaster', [.44, .32, .06], .55),
     'produce_purple_deep': ('plaster', [.05, .02, .05], .35), 'produce_leaf_deep': ('plaster', [.18, .30, .07], .70),
     'goods': ('plaster', [.48, .42, .34], .80), 'goods_light': ('plaster', [.68, .64, .55], .80), 'goods_dark': ('glass', [.08, .10, .07], .25),
+    # A glasshouse in a landmark's shell (glasshouse.py, plants.py).
+    'path_tile': ('tile', [.46, .42, .36], .60), 'path_border': ('stone', [.58, .55, .48], .70), 'path_band': ('tile', [.14, .12, .10], .50),
+    'path_inlay': ('tile', [.55, .42, .22], .50), 'kerb': ('wood', [.26, .19, .12], .85), 'soil': ('soil', [.055, .05, .03], .95),
+    'pond_coping': ('stone', [.42, .40, .35], .75), 'pond_liner': ('concrete', [.04, .045, .04], .90), 'water': ('water', [.02, .035, .03], .03),
+    'rail_iron': ('steel', [.05, .055, .05], .50), 'staging': ('wood', [.30, .22, .14], .75), 'terracotta': ('stone', [.42, .18, .09], .80),
+    'urn': ('stone', [.40, .38, .33], .60), 'lantern_glow': ('light', [1.0, .82, .55], .40, .9),
+    'leaf_dark': ('foliage', [.035, .09, .025], .55), 'leaf_mid': ('foliage', [.07, .17, .04], .50), 'leaf_light': ('foliage', [.16, .30, .06], .50),
+    'leaf_red': ('foliage', [.22, .04, .05], .50), 'frond': ('foliage', [.06, .15, .035], .55), 'stem': ('foliage', [.10, .18, .05], .60),
+    'stem_banana': ('foliage', [.18, .26, .08], .60), 'trunk_palm': ('wood', [.20, .16, .11], .90), 'trunk_fern': ('wood', [.09, .07, .045], .95),
+    'flower_white': ('foliage', [.80, .78, .70], .50), 'flower_pink': ('foliage', [.65, .25, .40], .50), 'flower_yellow': ('foliage', [.75, .58, .12], .50),
+    'flower_red': ('foliage', [.60, .05, .04], .50), 'lily_pad': ('foliage', [.07, .17, .04], .35), 'pitcher': ('foliage', [.20, .30, .07], .50),
+    'pitcher_hood': ('foliage', [.45, .10, .08], .50),
     'floor_border': ('terrazzo', [.17, .15, .12], .35), 'floor_inlay': ('steel', [.30, .21, .09], .35),
     'floor_accent': ('terrazzo', [.36, .19, .11], .35), 'floor_light': ('terrazzo', [.55, .50, .42], .35),
 }
@@ -982,7 +994,18 @@ def main():
     host = {'kind': 'none'} if a.host == 'none' else {'kind': a.host.split(':')[0], 'id': a.host.split(':', 1)[1]}
     it = Interior(a.osm, outline, data, Ground(), host)
     it.rules, it.palette = RULES, PALETTE
-    if host['kind'] == 'landmark':
+    if host['kind'] == 'landmark' and tags.get('building') in ('conservatory', 'greenhouse'):
+        # A glasshouse fitted to a landmark's shell (glasshouse.py): the shell's package is read, never written.
+        import glasshouse
+        from common import LANDMARKS
+        it.shell = glasshouse.read_host(LANDMARKS / host['id'], host, outline)
+        it.host = {'kind': 'landmark', 'id': host['id'], 'schema': it.shell['schema'], 'package_sha256': it.shell['sha256'],
+                   'fit': {'kind': 'glasshouse', 'interior': "the shell's floor under its glass, 0.45 m clear of the glazing; planting under the glass",
+                           'drop_from_shell': 'its own interior planting and floor where this interior stands'}}
+        it.rules = {**RULES, 'glasshouse': glasshouse.GLASS}
+        it.beams = False
+        glasshouse.prepare(it); glasshouse.entries(it); glasshouse.build(it)
+    elif host['kind'] == 'landmark':
         # Fitted to a landmark's shell (hall.py): the shell's package is read, never written.
         import hall
         from common import LANDMARKS

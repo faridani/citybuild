@@ -128,8 +128,8 @@ An entry is where the interior meets the outside: a street stair, a door, a lift
 - Its opening polygon is in `cuts.geojson`.
   - A `ground_opening` is a stair well or lift shaft through the ground surface.
   - A `host_opening` is an opening to cut in a landmark shell; `host_part` says where.
-    - `glass_line` (or another wall): a door. It adds `sill_m` and `top_m` (over the datum) and `wall_thickness_m` at
-      the opening.
+    - `glass_line`, `door` (a door of the shell's own) or another wall: a door. It adds `sill_m` and `top_m` (over the
+      datum) and `wall_thickness_m` at the opening.
     - `roof`: a roof light. It adds `roof_m` (the lowest and highest height of the shell's roof over the polygon),
       `frame_m` (the interior's curb, straddling the cut's edge by half that either way), `curb_m` (its foot and top)
       and `ridge_m` (the glazing's ridge). The shell's roof is cut inside the polygon, and the interior's lantern
@@ -188,10 +188,15 @@ receipt says so. Lifts are walkable at each landing.
 ### Materials and props
 
 - **Materials:** as in landmark packages, `interior.json` holds a palette. Each material has a `kind` (`tile`,
-  `terrazzo`, `concrete`, `glass`, `steel`, `wood`, `plaster`, `stone`, `rubber` or `light`), a `base_color_linear` and
-  a `roughness`, so a game can map it onto its own materials. A `light` material (a luminaire's diffuser) also has a
-  `glow`: it gives off its colour times the glow, and the glTF carries it as `emissiveFactor`. No texture comes from a
-  photograph.
+  `terrazzo`, `concrete`, `glass`, `steel`, `wood`, `plaster`, `stone`, `rubber`, `light`, `foliage`, `water` or
+  `soil`), a `base_color_linear` and a `roughness`, so a game can map it onto its own materials.
+  - A `light` material (a luminaire's diffuser) also has a `glow`: it gives off its colour times the glow, and the glTF
+    carries it as `emissiveFactor`.
+  - `foliage` is leaves, fronds, stems and flowers: single-sided blades meant for a two-sided, lightly translucent
+    material.
+  - `water` is a pond's surface (its liner below is `concrete`); `soil` is a bed's.
+
+  No texture comes from a photograph.
 - **Texture coordinates:** `TEXCOORD_0` is a box projection in metres. Each triangle is projected onto the plane it
   faces most: walls run along the wall and down, floors and ceilings east and south. A game's tile, terrazzo or
   concrete then tiles by its real size.
@@ -431,6 +436,88 @@ halls), its walls and its doors. The upper floors are hardly mapped and stay clo
 | Restored interior of the San Francisco Ferry Building, 2003 | Centpacrr | CC BY-SA 3.0 |
 | SF Ferry Building Interior | PeterMa1234 | CC BY-SA 4.0 |
 
+## The Conservatory of Flowers: a glasshouse in a landmark's shell
+
+The third pilot fits an interior to a glasshouse: `--host landmark:conservatory-of-flowers` on OSM's
+`building=conservatory` (way/30675038). OpenStreetMap maps no indoor spaces there, only the building and its doors.
+`engine/interiors/glasshouse.py` builds the interior and `engine/interiors/plants.py` its planting.
+
+**From the shell's package** (read only; `landmark.json`, `source-evidence.json` and `lod0.glb.gz`, with their SHA-256
+in `host`):
+- its frame (the long axis) and its reservation;
+- from its lod0 mesh, on a 0.5 m grid inside the outline:
+  - the floor under the glass (the lowest upward surface);
+  - the glass's height over the floor (the lowest surface 1.2 m or more above it);
+  - the columns standing on the floor a metre or more inside the walls;
+  - its screens: upright glazing standing on the floor inside the zone, from within 0.9 m of it to 1 m or more over
+    it (vestibules, partitions; not a roof coming down to a low eave, nor frames and arch ribs).
+
+The shell's own planting, soil and beds (materials named for leaves, soil, shrubs, hedges, beds, plants, flowers and
+urns) are left out of this, and the game drops them, with the shell's floor, where this interior stands.
+
+**From rules**, with construction read from photographs of the place (below):
+- **The interior zone** is the shell's floor inside the outline, 0.45 m clear of the glazing.
+- **Galleries:**
+  - the rotunda, where the glass stands 7 m or more over the floor;
+  - the wings on either side, the end pavilions (their last 11.5 m), the porch south of the rotunda and the apse north
+    of it.
+
+  Galleries within 0.12 m of the rotunda's floor share it; a walk ramps (10 degrees at most) into one that differs. Each
+  gallery has a theme: lowland tropics in the rotunda and apse, highland tropics in the west wing, potted plants in the
+  west pavilion, aquatic plants in the east wing and pavilion. Which gallery is where is a rule, not a fact.
+- **Walks:**
+  - along the axis through the wings and pavilions (2.0 m);
+  - round the rotunda's central bed outside its columns (1.9 m), with spurs to the door and the apse;
+  - down each pavilion where it reaches past the wing (the L).
+
+  The axis runs down the wings' ridge (where the glass over them is highest). Each walk has a light stone border, a
+  tiled field, and a dark centre band with light inlays every 0.9 m.
+- **Beds** fill the rest, with soil 0.18 m over the floor, and timber kerbs where they meet a walk or another gallery.
+  Beds and walks are walkable.
+- **Ponds** (the aquatic galleries): two ellipses of 34 and 17 m2 (about the 9,000 and 4,500 gallons the aquatic gallery
+  holds, 1 m deep), as round as their gallery allows (up to four times as long as wide: a lily canal). They sit in the middle of a gallery, clear of its columns and
+  screens; the walks give way to them and a walk 1.6 m wide goes round each.
+  - The water is 8 cm under the floor, inside a stone coping 0.32 m wide and 0.26 m high.
+  - An iron rail runs along the half of the coping that faces the door.
+  - Lily pads float on the water, with a few flowers.
+- **Planting** by gallery, the biggest first, each plant sized to the glass over it and 0.5 m under it. Each is then
+  built on its own and made smaller (up to four times) where any leaf would reach within 0.2 m of the glass above it
+  or out through a wall, else left out:
+  - plants are drawn at random in the beds, kept apart by their size, with trunks 0.25 m inside the kerbs;
+  - palms, bananas, tree ferns, cycads, elephant ears, leafy shrubs, ferns, rosettes (bromeliads with flower
+    spikes), orchids, papyrus, pitcher plants and low groundcover;
+  - each is built from blades along curved midribs, fronds with leaflets, and tapered trunks: no spheres and no
+    billboards;
+  - climbers grow up the rotunda's columns;
+  - the street library's palms and a fig stand under the dome (`instances.json.gz`, scaled to the glass), with its
+    benches by the walks.
+- **The potted-plants gallery** has two-tier timber staging along its glass walls, with terracotta pots of ferns,
+  rosettes and orchids. Urns with cycads flank the door, and up to eight benches of the street library stand by the
+  walks.
+- **Lamps:** a slim iron post with a lantern every 9 m along the axis and four round the ring (`lamp` light anchors).
+- **Doors:** OSM's main entrance, on the zone's edge, with a `host_opening` (`host_part: door`) for the game to open
+  the shell's door. Where a walk passes one of the shell's screens, another `host_opening` (`host_part: door`, the
+  walk's width) opens it. Elsewhere the screens stand in the cat's way, and the reach check counts them. OSM's other
+  doors stay closed.
+
+**lod1** keeps the planting at a fifth of the detail and leaves out what is lower than 0.8 m: the glasshouse
+is seen through glass from every distance.
+
+**Validation:**
+- 7 of 7 galleries and the door reachable for the cat;
+- no vertex outside the shell's reservation;
+- triangles: `lod0` 251,301, `lod1` 56,721, `collision` 17,943; 12 light anchors; 12 instances;
+- about 650 plants and 4 trees of the street library, each kept under the glass and inside the walls (checked over
+  byte-identical.
+
+**Photographs read for construction** (Wikimedia Commons; reference only):
+
+| Photograph | By | Licence |
+|---|---|---|
+| Interior of Conservatory of Flowers (1) and (2) | Phoebe | CC BY-SA 4.0 |
+| Interior view - Conservatory of Flowers - San Francisco, CA - DSC03070, DSC03079, DSC03089 | Daderot | CC0 |
+| San Francisco Conservatory of Flowers Walking Path | Chuck Reynolds | CC BY-SA 2.0 |
+
 ## Pilot
 
 The pilot is five interiors, judged by the owner before anything scales.
@@ -439,7 +526,7 @@ The pilot is five interiors, judged by the owner before anything scales.
 |---|---|---|
 | Powell Street Station (host none) | rooms, corridors and platforms on levels -3 to -1, 37 steps, escalators and lifts, entrances | depths, ceilings, columns, fare-gate lines, platform edges, tracks from the railway ways |
 | Ferry Building (host landmark) | 57 rooms (stalls) and 28 walls and doors on levels 0 and 1 | the nave, its arcade, gallery and lantern, stalls and shops, fitted to the landmark shell (built, above) |
-| Conservatory of Flowers (host landmark) | one entrance | the dome gallery and wings, beds, paths and the pond, fitted to the shell; seen through glass, so `lod1` matters from outside |
+| Conservatory of Flowers (host landmark) | one entrance | the dome gallery and wings, beds, paths and the ponds, fitted to the shell; seen through glass, so `lod1` matters from outside (built, above) |
 | A church (host landmark) | none | nave, aisles, crossing, apse, pews, altar and choir loft on the shell's bays |
 | Ghirardelli Square (hosts tile buildings or landmarks) | 1 to 4 level-tagged shops per building | plaza-level shop and restaurant rooms behind the plaza doors |
 

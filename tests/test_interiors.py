@@ -176,6 +176,77 @@ print(json.dumps({{"reach": v["reachable_spaces"], "entries": sorted((round(e["a
             self.assertIn(m, out['materials'])
         for m in ('counter_wood', 'crate', 'shelf', 'seat'):                          # a stall's counter and crates, shelving, cafe tables
             self.assertIn(m, out['props'])
+    def test_a_glasshouse_fitted_to_a_landmark_shell(self):
+        """A 70 x 18 m glasshouse shell (floor 10 m over the datum, glazed walls, gabled wings 3 to 5 m high, a centre
+        14 m long under a roof 8 m up) whose lod0 the fit reads: the rotunda where the glass is 7 m or more up, wings and
+        end pavilions; walks, beds, two ponds in the east wing; planting under the glass, also in lod1; the door with a
+        host opening; everything reachable, nothing outside the reservation."""
+        shell = self.ws / 'landmarks' / 'test-glass'
+        shell.mkdir(parents=True)
+        box = lambda x0, y0, x1, y1: {'type': 'Polygon', 'coordinates': [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
+        (shell / 'landmark.json').write_text(json.dumps({'schema': 'landmark/1', 'position_enu_m': [0, 0, 0], 'reservation_footprint': box(-40, -14, 40, 14)}))
+        (shell / 'source-evidence.json').write_text(json.dumps({'origin_enu_m': [0, 0, 0], 'right_enu': [1, 0], 'along_enu': [0, 1]}))
+        code = f'''import sys;sys.path.insert(0,".")
+import json, numpy as np, shapely, build, glasshouse, reach, glb
+from pathlib import Path
+from shapely.geometry import box, Point
+B = 10.
+tris = {{"cons_floor": [], "glass": [], "frame": []}}
+def quad(m, a, b, c, d): tris[m] += [[a, b, c], [a, c, d]]
+quad("cons_floor", (-35, -9, B), (35, -9, B), (35, 9, B), (-35, 9, B))
+for x0, x1 in ((-35, -7), (7, 35)):
+    quad("glass", (x0, -9, B + 3), (x1, -9, B + 3), (x1, 0, B + 5), (x0, 0, B + 5))
+    quad("glass", (x0, 0, B + 5), (x1, 0, B + 5), (x1, 9, B + 3), (x0, 9, B + 3))
+quad("glass", (-7, -9, B + 8), (7, -9, B + 8), (7, 9, B + 8), (-7, 9, B + 8))
+for x, y0, y1 in ((-35, -9, 9), (35, 9, -9)):
+    quad("glass", (x, y0, B), (x, y1, B), (x, y1, B + 3), (x, y0, B + 3))
+for y, x0, x1 in ((-9, -35, 35), (9, 35, -35)):
+    quad("glass", (x0, y, B), (x1, y, B), (x1, y, B + 3), (x0, y, B + 3))
+parts = {{}}
+for m, t in tris.items():
+    T = np.asarray(t, float).reshape(-1, 3, 3)
+    n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n = n / np.linalg.norm(n, axis=1)[:, None]
+    parts[m] = (T.reshape(-1, 3), np.repeat(n, 3, axis=0), np.arange(len(T) * 3).reshape(-1, 3))
+glb.write(Path(r"{shell}") / "lod0.glb.gz", parts, {{}}, (0, 0, 0))
+outline = box(-35, -9, 35, 9)
+D = lambda osm, x, y, **t: {{"osm": osm, "levels": [], "geometry": Point(x, y), "tags": t}}
+d = {{"spaces": [], "openings": [D("node/5", 0, -9, entrance="main", door="hinged")], "barriers": [], "fittings": [], "tracks": [], "connectors": [], "open": []}}
+class H:
+    def __call__(self, x, y): return np.full(np.shape(x), B) if np.ndim(x) else B
+host = {{"kind": "landmark", "id": "test-glass"}}
+it = build.Interior("way/9", outline, d, H(), host); it.rules, it.palette = {{**build.RULES, "glasshouse": glasshouse.GLASS}}, build.PALETTE
+it.shell = glasshouse.read_host(Path(r"{shell}"), host, outline); it.beams = False
+glasshouse.prepare(it); es = glasshouse.entries(it); glasshouse.build(it)
+v, area, pieces = reach.check(it, build.RULES["cat"])
+res = it.shell["reservation"].buffer(.01)
+V = np.concatenate([np.concatenate(vv) for vv, n, t in it.visual.parts.values() if vv])
+leaves = np.concatenate([np.concatenate(vv) for m, (vv, n, t) in it.visual.parts.items() if vv and build.PALETTE[m][0] == "foliage"])
+wing = leaves[np.abs(leaves[:, 0]) > 9]
+print(json.dumps({{"reach": v["reachable_spaces"], "galleries": sorted(s["name"] for s in it.space), "z": round(it.z[0.], 2),
+                  "entries": len(es), "cuts": sorted({{(f["properties"]["kind"], f["properties"]["host_part"]) for f in it.cuts}}),
+                  "ponds": [round(f["properties"]["area_m2"]) for f in it.features if f["properties"].get("feature") == "pond"],
+                  "outside": int((~shapely.contains_xy(res, V[:, 0], V[:, 1])).sum()), "top": round(float(leaves[:, 2].max()), 2),
+                  "wing_top": round(float(wing[:, 2].max()), 2) if len(wing) else None, "plants": sum(it.plant_counts.values()),
+                  "instances": sorted({{i["asset"] for i in it.instances}}), "lamps": len(it.lights),
+                  "lod1_foliage": sum(1 for m in it.lod1.parts if build.PALETTE[m][0] == "foliage"),
+                  "materials": sorted(it.visual.parts)}}))'''
+        out = json.loads(run(code, self.ws).strip().split('\n')[-1])
+        self.assertEqual(out['galleries'], ['east-pavilion', 'east-wing', 'rotunda', 'west-pavilion', 'west-wing'])
+        n = len(out['galleries'])
+        self.assertEqual(out['reach'], f'{n}/{n}')
+        self.assertEqual(out['z'], 10.)
+        self.assertEqual(out['entries'], 1)
+        self.assertEqual(out['cuts'], [['host_opening', 'door']])
+        self.assertEqual(sorted(out['ponds']), [17, 34])                             # the aquatic galleries' two ponds
+        self.assertEqual(out['outside'], 0)
+        self.assertLessEqual(out['top'], 10. + 8. - .5 + .05)                        # under the glass, 0.5 m clear
+        self.assertLessEqual(out['wing_top'], 10. + 5. - .5 + .05)                   # under the wings' ridge
+        self.assertGreater(out['plants'], 100)
+        self.assertIn('bench', out['instances'])
+        self.assertGreater(out['lamps'], 2)
+        self.assertGreater(out['lod1_foliage'], 3)                                   # lod1 keeps the planting
+        for m in ('path_tile', 'path_band', 'path_inlay', 'path_border', 'kerb', 'soil', 'water', 'pond_coping', 'rail_iron', 'leaf_mid', 'frond', 'lily_pad', 'staging', 'terracotta'):
+            self.assertIn(m, out['materials'])
 
 if __name__ == '__main__':
     unittest.main()
