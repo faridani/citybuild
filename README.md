@@ -81,7 +81,8 @@ between buttresses), Romanesque (round arches), Art Deco (piers past the parapet
 surface is from the survey. `--notable` adds single outlines OSM marks as notable; `--interesting` also adds civic,
 cultural, religious, school and hotel buildings, tall ones, heritage, domes and towers, and large named buildings;
 `--wide` also adds documented, mid-rise, smaller named and large commercial buildings, and any the survey shows 15 m
-tall. Buildings OSM puts under the ground are never candidates.
+tall (`--wide-level 2` and `3` lower those floors to 4 and 3 levels). Buildings OSM puts under the ground are never
+candidates.
 
 ![Landmarks measured and styled](docs/images/landmarks-measured.jpg)
 *Coit Tower (Art Deco, from Wikidata: fluted shaft), San Francisco City Hall (Beaux-Arts, mapped dome), Grace
