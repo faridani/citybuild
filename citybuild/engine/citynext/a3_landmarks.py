@@ -64,7 +64,9 @@ class Cuts:
             g=shape(f['geometry']);g=shapely.make_valid(g) if not g.is_valid else g;f['geometry']=mapping(g)
             if g.intersects(self.area):
                 if key=='buildings' and self.clip_area is not None and g.intersects(self.clip_area):
-                    rest=g.difference(self.area);parts=[q for q in getattr(rest,'geoms',[rest]) if q.geom_type=='Polygon' and q.area>=25]
+                    # 5 cm clear of the cut: clipped exactly at it, float slivers along the cut summed past a validator's cut-overlap
+                    # limit on dense tiles.
+                    rest=g.difference(self.area.buffer(.05));parts=[q for q in getattr(rest,'geoms',[rest]) if q.geom_type=='Polygon' and q.area>=25]
                     if parts and max(q.area for q in parts)>=.25*g.area:
                         f['geometry']=mapping(max(parts,key=lambda q:q.area));removed.append({'layer':key,'id':f['id'],'clipped':True});kept.append(f);continue
                 removed.append({'layer':key,'id':f['id']});continue

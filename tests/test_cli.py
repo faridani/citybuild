@@ -245,6 +245,80 @@ class Engine(unittest.TestCase):
             self.assertEqual(out['3']['window_far'], 2 * 4 * 3)                       # far: 3 storeys x 4 walls, one quad each
             self.assertIn(out['walls'][0], out['3'])
 
+    def test_install_all_screens_and_clips(self):
+        """openbuild --install-all's screening: a building wins over a part inside it (larger cuts first); a package
+        older than openbuild_version 2, an underground one (layer -1, no height; a 30 m station over its tracks is not),
+        an empty cut, one on a tile the workspace has not generated, one mostly inside an installed landmark and one
+        already installed are left out, each with its reason; an installed copy has no preview, and with --clip its cut
+        asks the tile generator to clip crossing buildings, its old policy kept."""
+        import ast
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            (ws / 'citybuild.json').write_text((ENGINE.parent / 'cities' / 'san-francisco.json').read_text())
+            (ws / 'city' / 'ep000_np000').mkdir(parents=True)
+            (ws / 'city' / 'ep000_np000' / 'manifest.json').write_text('{}')
+            box_ = lambda x0, y0, x1, y1: {'type': 'Polygon', 'coordinates': [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
+
+            def pkg(folder, pid, b, version=2, tags=None):
+                p = folder / pid
+                (p / 'preview').mkdir(parents=True)
+                (p / 'preview' / 'sheet.jpg').write_bytes(b'x')
+                (p / 'landmark.json').write_text(json.dumps({'schema': 'citybuild-landmark/1', **({'openbuild_version': version} if version else {})}))
+                (p / 'cut.geojson').write_text(json.dumps({'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'geometry': box_(*b),
+                                                           'properties': {'terrain_policy': 'Retain underlying terrain'}}]}))
+                (p / 'openbuild.json').write_text(json.dumps({'osm_elements': {'way/1': {'building': 'yes', **(tags or {})}}}))
+            ob = ws / 'openbuild'
+            pkg(ob, 'big', (100, 100, 140, 140)); pkg(ob, 'inner', (110, 110, 120, 120)); pkg(ob, 'old', (300, 300, 320, 320), version=None)
+            pkg(ob, 'under', (300, 100, 320, 120), tags={'layer': '-1'}); pkg(ob, 'station', (350, 100, 380, 130), tags={'layer': '-1', 'height': '30'})
+            pkg(ob, 'empty', (400, 400, 400.5, 400.5)); pkg(ob, 'outside', (520, 100, 540, 120)); pkg(ob, 'overlap', (205, 205, 255, 255))
+            pkg(ob, 'already', (450, 50, 470, 70))
+            pkg(ws / 'landmarks', 'installed', (200, 200, 260, 260)); pkg(ws / 'landmarks', 'already', (450, 50, 470, 70))
+            code = ('import sys,json;sys.path.insert(0,".");import install;from pathlib import Path;from common import LANDMARKS,NEXT\n'
+                    'tiles={p.parent.name for p in NEXT.glob("e*_n*/manifest.json")}\n'
+                    f'kept,skipped=install.screen(Path(r"{ob}"),LANDMARKS,tiles,2,False)\n'
+                    'for _,pid,folder,_,_ in kept:install.install(folder,LANDMARKS/pid,True)\n'
+                    'cut=json.loads((LANDMARKS/"big"/"cut.geojson").read_text())["features"][0]["properties"]\n'
+                    'print(json.dumps({"kept":[k[1] for k in kept],"skipped":skipped,"cut":cut,"preview":(LANDMARKS/"big"/"preview").exists(),"clip":install.CLIP}))')
+            env = {**__import__('os').environ, 'CITYBUILD_WORKSPACE': str(ws)}
+            out = json.loads(subprocess.run([sys.executable, '-B', '-c', code], cwd=str(ENGINE / 'openbuild'), env=env, capture_output=True, text=True,
+                                            check=True).stdout.strip().split('\n')[-1])
+            self.assertEqual(out['kept'], ['big', 'station'])                       # larger first
+            self.assertEqual(out['skipped'], {'already': 'already installed', 'empty': 'empty cut', 'inner': 'inside big',
+                                              'old': 'not openbuild_version 2 or later, or no cut', 'outside': 'a tile not generated: ep001_np000',
+                                              'overlap': 'inside installed installed', 'under': 'underground or indoor building'})
+            self.assertEqual(out['cut'], {'terrain_policy': out['clip'], 'original_terrain_policy': 'Retain underlying terrain'})
+            self.assertIn('physically clip crossing generated building', out['clip'].lower())   # what citynext/a3_landmarks.py reads
+            self.assertFalse(out['preview'])
+            src = (Path(cli.__file__).read_text(encoding='utf-8'))
+            node = next(n for n in ast.parse(src).body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', None) == 'CLIP_POLICY')
+            self.assertEqual(ast.literal_eval(node.value), out['clip'])                # --install --clip writes the same policy
+
+    def test_a_clipped_building_stands_clear_of_the_cut(self):
+        """A generated building crossing a landmark cut that asks to clip keeps its part outside the cut, 5 cm clear of
+        it (clipped exactly at the cut, float slivers along it summed past a validator's cut-overlap limit)."""
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            (ws / 'citybuild.json').write_text((ENGINE.parent / 'cities' / 'san-francisco.json').read_text())
+            lm = ws / 'landmarks' / 'mark'
+            lm.mkdir(parents=True)
+            (lm / 'cut.geojson').write_text(json.dumps({'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'geometry': {'type': 'Polygon',
+                'coordinates': [[[0, 0], [30, 0], [30, 30], [0, 30], [0, 0]]]}, 'properties': {
+                'terrain_policy': 'Retain underlying terrain; physically clip crossing generated buildings at the cut'}}]}))
+            (lm / 'landmark.json').write_text(json.dumps({'done': True}))
+            import gzip as gz
+            (lm / 'roads.json.gz').write_bytes(gz.compress(json.dumps({'roads': [], 'connections': []}).encode()))
+            code = ('import sys,json;sys.path.insert(0,".");import a3_landmarks as A;from shapely.geometry import box,shape,mapping\n'
+                    'c=A.Cuts(box(-100,-100,100,100))\n'
+                    'b={"type":"Feature","id":"b/1","geometry":mapping(box(25,5,60,25)),"properties":{}}\n'
+                    'out,removed=c.filter_layers({"buildings":[b]})\n'
+                    'g=shape(out["buildings"][0]["geometry"]);print(json.dumps({"removed":removed,"gap":round(g.distance(box(0,0,30,30)),4),"area":round(g.area,2)}))')
+            env = {**__import__('os').environ, 'CITYBUILD_WORKSPACE': str(ws)}
+            out = json.loads(subprocess.run([sys.executable, '-B', '-c', code], cwd=str(ENGINE / 'citynext'), env=env, capture_output=True, text=True,
+                                            check=True).stdout.strip().split('\n')[-1])
+            self.assertEqual(out['removed'], [{'layer': 'buildings', 'id': 'b/1', 'clipped': True}])
+            self.assertGreaterEqual(out['gap'], .049)                               # 5 cm clear of the cut
+            self.assertAlmostEqual(out['area'], 29.95 * 20, places=1)
+
     def test_interesting_buildings(self):
         sys.path.insert(0, str(ENGINE / 'openbuild'))
         from interest import reasons

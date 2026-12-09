@@ -175,6 +175,8 @@ citybuild -w alamo survey --tiles em002_np003 --limit 12
 citybuild -w alamo openbuild --notable --render          # lidar-measured, Wikidata-styled landmarks
 citybuild -w alamo structure bridge "Golden Gate Bridge" --render   # (in a workspace that covers it)
 citybuild -w alamo openbuild --install peace-pagoda-osm   # after reviewing its preview
+citybuild -w alamo openbuild --install-all --clip --report install.json   # every package, screened; cuts clip their
+                                                          # neighbours (shared walls) instead of removing them
 citybuild -w alamo generate --all --resume              # rebuilds only the tiles it touches
 citybuild -w alamo status
 ```
