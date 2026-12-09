@@ -482,12 +482,22 @@ def cmd_survey(a):
     print(f'Images: {out}/<tile>/')
 
 
+# A cut's terrain policy asking the tile generator to clip the generated buildings it crosses (as openbuild/install.py CLIP).
+CLIP_POLICY = 'Retain underlying terrain; physically clip crossing generated buildings at the cut (installed with --clip)'
+
+
 def cmd_openbuild(a):
     ctx = Context(a)
     env = ctx.env(device=a.device, threads=a.threads, samples=a.samples)
     out = ctx.path('openbuild')
     if a.list is not None:
         run(python(OPENBUILD / 'openbuild.py', '--list', a.list), env, ctx.logs / 'openbuild-list.log')
+        return
+    if a.install_all:
+        ctx.step('openbuild-install', python(OPENBUILD / 'install.py', out, *(['--clip'] if a.clip else []), '--workers', a.workers, *(['--force'] if a.force else []),
+                                             '--min-version', a.min_version, *(['--report', Path(a.report).resolve()] if a.report else []),
+                                             *(['--dry-run'] if a.dry_run else [])), env)
+        print(f"Install log: {ctx.logs / 'openbuild-install.log'}; the tiles installed landmarks touch are rebuilt by the next `citybuild generate --resume`.")
         return
     if a.install:
         for pid in a.install:
@@ -496,7 +506,14 @@ def cmd_openbuild(a):
                 raise SystemExit(f'No OpenBuild package {src}')
             if dst.exists():
                 shutil.rmtree(dst)
-            shutil.copytree(src, dst)
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns('preview', '.preview-claim'))
+            if a.clip:
+                cut = json.loads((dst / 'cut.geojson').read_text(encoding='utf-8'))
+                for f in cut['features']:
+                    p = f.setdefault('properties', {})
+                    p.setdefault('original_terrain_policy', p.get('terrain_policy'))
+                    p['terrain_policy'] = CLIP_POLICY
+                (dst / 'cut.geojson').write_text(json.dumps(cut, indent=1, ensure_ascii=False), encoding='utf-8')
             ctx.step(f'openbuild-validate-{pid}', python(OPENBUILD / 'validate.py', dst), env)
             print(f'Installed {pid}: tiles it touches are rebuilt by the next `citybuild generate --resume`.')
         return
@@ -748,6 +765,12 @@ def parser():
     g.add_argument('--osm', nargs='+', metavar='way/ID', help='build these OSM buildings')
     g.add_argument('--name', nargs='+', help='build buildings by exact name')
     g.add_argument('--install', nargs='+', metavar='ID', help='install reviewed packages as landmarks (cut out of generated tiles)')
+    g.add_argument('--install-all', action='store_true', help='install every package, screened (underground, empty cut, a tile not generated, '
+                   'inside an installed or larger one; openbuild/install.py), with a report of what was left out and the tiles to regenerate')
+    s.add_argument('--clip', action='store_true', help='with --install or --install-all: the cut clips the generated buildings it crosses '
+                   '(neighbours sharing walls) instead of removing them')
+    s.add_argument('--min-version', type=int, default=2, help='with --install-all: the oldest openbuild_version to install')
+    s.add_argument('--report', help='with --install-all: write the report (JSON) here'); s.add_argument('--dry-run', action='store_true', help='with --install-all: screen only')
     s.add_argument('--limit', type=int, default=0, help='with no target: build only the first N candidates (nearest the origin)')
     s.add_argument('--render', action='store_true', help='preview images (Blender)')
     s.add_argument('--workers', type=int, default=max(1, CPUS // 4))
