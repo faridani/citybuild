@@ -90,8 +90,12 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    delivered surfaces; cuts for installed landmarks; hidden-face culling, budget-aware secondary detail, entry flights
    laid again where the first did not converge (a recessed entry whose 23-step stair would climb a storey taller than
    4.025 m, with risers over 17.5 cm, becomes a street door in the same place, with steps down where its threshold stands
-   above the ground, or the window of the cells beside it where no flight of at most 12 steps reaches the ground) and
-   seam finishing between neighbouring tiles. Each tile is built in a staging folder and published only when complete and
+   above the ground, or the window of the cells beside it where no flight of at most 12 steps reaches the ground; where
+   the build baked that part into the building mesh, its box crossing a landmark cut or the tile edge, the swap is made
+   in the mesh, whose triangles of the part are found exactly as the build made, clipped and trimmed them), mapped stairs
+   too steep for their line laid as switchbacks or closed (a stair a landmark's cut covers is the landmark's; one a cut
+   only grazes stays the city's, its faces found trimmed as the cut trimmed them) and seam finishing between neighbouring
+   tiles. Each tile is built in a staging folder and published only when complete and
    checksummed.
 9. **render** (`a2_render.py`), **survey** (`f6_audit_render.py`), **overview** (`overview.py`): Cycles review images
    of a tile with its neighbours' far meshes (`a2_context.py`), street-level survey views every N metres, and plan-view

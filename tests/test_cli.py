@@ -324,8 +324,9 @@ class Engine(unittest.TestCase):
     def test_steep_recessed_entries_become_street_doors(self):
         """A recessed entry whose 23-step kit stair climbs a storey over 4.025 m becomes the kit's street door in the
         same place (again on a second run, which finds the swapped part), or the window of the cells beside it where no
-        flight reaches the ground; one whose part is not a kit record (baked into the mesh) is reported. Receipts of the
-        earlier pass stand only while they left no unsuitable flight. A door set at grade by an earlier run is found again."""
+        flight reaches the ground; one whose part is not a kit record (baked into the mesh) goes to the mesh swap. Receipts
+        of the earlier pass stand only while they left no unsuitable flight. A door set at grade by an earlier run is found
+        again."""
         code = ('import json,a3_entries as E,a4_fallbacks as F;from common import write_json,sha;from pathlib import Path\n'
                 'e={"building":"b","type":"recessed_tunnel","steps":23,"rise_m":4.3,"tread_m":.3,"landings":1,"door_enu_m":[10,27.8,7.3],"foot_enu_m":[10,20,3.0]}\n'
                 'kit=[{"id":"b/0/1/0/3","asset":"sunset_french/tunnel_entry","position_enu_m":[10.0004,20,3.0],"scale":[1,1,1.34]},{"id":"b/0/1/0/0","asset":"sunset_french/garage","position_enu_m":[4,20,3.0],"scale":[1,1,1]}]\n'
@@ -353,9 +354,81 @@ class Engine(unittest.TestCase):
         self.assertEqual(out['kit'], 'sunset_french/entry')
         self.assertEqual(out['window'], 'sunset_french/window')   # no flight fits: the window of the cells beside it
         self.assertIn('No kit part sunset_french/bay', out['nopart'])
-        self.assertIn('Cannot identify unique recessed entry kit part', out['missing'])
+        self.assertIn('No kit record of the recessed entry: c', out['missing'])
         self.assertEqual(out['states'], [False, True, True])  # earlier receipt with a steep flight left: finish again
         self.assertEqual(out['grade'], [.4, .4])
+
+    def test_baked_recessed_entries_are_swapped_in_the_mesh(self):
+        """A recessed entry the generator baked into the architecture mesh (its box crossed a landmark cut) is rebuilt
+        with the generator's own arithmetic, clipped and trimmed as generate trims that mesh, so every one of its triangles
+        is found and gives way to the street door baked the same way. Its yaw and cell width come from the parts beside it
+        on its front, nearest first, else from the length of its street front."""
+        code = ('import json,math,numpy as np,a3_entries as E;from shapely.geometry import box,Polygon;from mesh import Mesh\n'
+                'm={"bounds_enu_m":[1000,1000,1500,1500],"origin_enu_m":[1000,1000,0]};yaw=math.radians(90);s=(3.1/2.4,1,4.6/3.2);foot=(1008.,1050.)\n'
+                'cut=box(1002,1000,1004,1500)\n'   # crosses the stair well, 4 to 6 m behind the front at x 1008
+                'n=lambda me:sum(len(np.concatenate(v))//3 for v in me.parts.values() if len(v))\n'
+                'old=E.baked_part(m,"sunset_french/tunnel_entry",foot,3.,yaw,s,4,cut);whole=E.baked_part(m,"sunset_french/tunnel_entry",foot,3.,yaw,s,4,Polygon())\n'
+                'inside=sum(int(((np.concatenate(v)[:,0]+1000>1002.001)&(np.concatenate(v)[:,0]+1000<1003.999)).sum()) for v in old.parts.values() if len(v))\n'
+                'arch=Mesh("architecture",m["bounds_enu_m"],m["origin_enu_m"],True);arch.wall((1000,1000),(1000,1100),0,10,"a2_4_body")\n'
+                'for k,v in old.parts.items():arch.parts[k].extend(v)\n'
+                'before=n(arch);new=E.baked_part(m,"sunset_french/entry",foot,3.,yaw,s,4,cut)\n'
+                'removed=E.replace(arch,E.baked_part(m,"sunset_french/tunnel_entry",foot,3.,yaw,s,4,cut),new)\n'
+                'e={"building":"b","door_enu_m":[1000.2,1050.,7.6],"foot_enu_m":[1008.,1050.,3.],"rise_m":4.6}\n'
+                'kit=[{"id":"b/0/1/0/0","asset":"sunset_french/garage","position_enu_m":[1008.,1046.9,3.],"yaw_degrees_enu":90.0,"scale":[1.29,1,1.4]},'
+                '{"id":"b/0/1/1/2","asset":"sunset_french/window","position_enu_m":[1008.,1050.,6.],"yaw_degrees_enu":90.0,"scale":[1.25,1,1.4]},'
+                '{"id":"b/0/2/0/0","asset":"sunset_french/window","position_enu_m":[1003.,1055.,3.],"yaw_degrees_enu":0.0,"scale":[2,1,1]}]\n'
+                'exposure=[{"building":"b","tier":0,"street":True,"length_m":9.3},{"building":"b","tier":0,"street":False,"length_m":20.}]\n'
+                'try:E.tunnel_door(e,kit);baked=None\n'
+                'except E.Baked as x:baked=str(x)\n'
+                'print(json.dumps({"old":n(old),"whole":n(whole),"inside":inside,"before":before,"removed":removed,"new":n(new),"after":n(arch),'
+                '"placements":[[round(math.degrees(y),6),round(x,6)] for y,x in E.placements(e,kit,exposure)],"baked":baked}))')
+        out = self.engine_run('citynext', code)
+        self.assertGreater(out['whole'], 1000)                # the 23-step recessed entry, untrimmed
+        self.assertNotEqual(out['old'], out['whole'])         # trimmed where it crosses the cut ...
+        self.assertEqual(out['inside'], 0)                    # ... and nothing of it left inside the cut
+        self.assertEqual(out['removed'], out['old'])          # every baked triangle found again
+        self.assertEqual(out['after'], out['before'] - out['old'] + out['new'])
+        self.assertEqual(out['placements'][:2], [[90.0, 1.25], [90.0, 1.29]])   # the parts on its front, nearest first
+        self.assertAlmostEqual(out['placements'][2][1], 3.1 / 2.4, places=6)    # its 9.3 m street front, three 3.1 m cells
+        self.assertEqual(len(out['placements']), 3)           # the side window faces another way
+        self.assertIn('No kit record of the recessed entry: b', out['baked'])
+
+    def test_a_grazed_mapped_stair_is_finished_with_its_trimmed_faces(self):
+        """A landmark's cut that grazes a mapped stair (a building beside it) does not make the stair the landmark's:
+        its faces, trimmed as generate trimmed them, are found again, where the untrimmed stair cannot be. A cut that
+        covers the stair still makes it the landmark's."""
+        code = ('import json,numpy as np,a3_mapped as S;from shapely.geometry import LineString,box;from a3_landmarks import trim_mesh\n'
+                'class Ground:\n'
+                '    def z(self,x,y):return 0.\n'
+                'm={"bounds_enu_m":[1000,1000,1500,1500],"origin_enu_m":[1000,1000,0]};line=LineString([(1010,1010),(1010,1018.7)])\n'
+                'r={"line":line,"ascending_reversed":False,"poly":line.buffer(1.,cap_style=2)}\n'
+                'e={"id":"s","type":"mapped_stairs","risers":40,"riser_m":.174,"tread_m":.174,"landings":3,"landing_m":.58,"top_m":3.26,"bottom_m":-3.71,"width_m":2.}\n'
+                'graze=box(1010.8,1017.5,1020,1030);cover=box(1000,1000,1020,1030)\n'
+                'def delivered():\n'
+                '    me=S.original_mesh(r,e,Ground(),m);trim_mesh(me,graze);return me\n'
+                'try:S.remove_faces(delivered(),S.original_mesh(r,e,Ground(),m));plain=None\n'
+                'except ValueError as x:plain=str(x)\n'
+                'me=delivered();removed=S.remove_faces(me,S.original_faces(r,e,Ground(),m,graze))\n'
+                'left=sum(len(np.concatenate(v)) for v in me.parts.values() if len(v))\n'
+                'print(json.dumps({"owned":[S.landmark_owned(r,graze),S.landmark_owned(r,cover)],"plain":plain,"removed":removed,"left":left}))')
+        out = self.engine_run('citynext', code)
+        self.assertEqual(out['owned'], [False, True])
+        self.assertIn('Unmatched original', out['plain'])
+        self.assertGreater(out['removed'], 0)
+        self.assertEqual(out['left'], 0)
+
+    def test_baked_glazing_counts_toward_window_reach(self):
+        """Glass baked into the architecture mesh counts for the blank-shaft check, at each pane's middle height, for the
+        building whose footprint holds it."""
+        code = ('import json;from shapely.geometry import box;from mesh import Mesh;from a2_validate import glazing,glazing_reach;from common import WS\n'
+                'me=Mesh("architecture",[1000,1000,1500,1500],[1000,1000,0],True)\n'
+                'me.quad([(1010,1010.2,30),(1012,1010.2,30),(1012,1010.2,31.4),(1010,1010.2,31.4)],"glass");me.quad([(1000,1000,0),(1001,1000,0),(1001,1000,1),(1000,1000,1)],"stone")\n'
+                'p=WS/"glazing-test"/"architecture.glb.gz";p.parent.mkdir();me.write(p);panes=glazing(p,[1000,1000,0])\n'
+                'print(json.dumps([glazing_reach(panes,box(1009,1010,1014,1014)),glazing_reach(panes,box(1020,1020,1030,1030)),len(panes)]))')
+        reach, elsewhere, panes = self.engine_run('citynext', code)
+        self.assertAlmostEqual(reach, 30.7, places=4)
+        self.assertIsNone(elsewhere)
+        self.assertEqual(panes, 2)
 
     def test_a_clipped_building_stands_clear_of_the_cut(self):
         """A generated building crossing a landmark cut that asks to clip keeps its part outside the cut, 5 cm clear of
