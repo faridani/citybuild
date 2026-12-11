@@ -38,6 +38,23 @@ def window_reach(records,ident):
     # taller one (lidar levels), the upper floor lies below half the height though its windows rise well above it.
     return max((p['position_enu_m'][2]+1.6*p.get('scale',r.get('scale',(1,1,1)))[2] for r in records if r['id'].startswith(ident+'/') and 'window' in r['asset'] for p in r.get('source_openings',[r])),default=None)
 
+def glazing(path,origin):
+    # Glass baked into the architecture mesh: Assemblies.put bakes a part whose box crosses a landmark cut or the tile edge
+    # (East Bay ep027_np009: every window of a tower level beside a cut). Each pane's middle height, at its centre.
+    doc,arr=glb(path);out=[]
+    for mesh in doc['meshes']:
+      for prim in mesh['primitives']:
+        if doc['materials'][prim['material']]['name']!='glass':continue
+        p=arr(prim['attributes']['POSITION']).astype(float)[arr(prim['indices']).ravel().reshape(-1,3)];c=p.mean(axis=1)
+        out.append(np.column_stack([c[:,0]+origin[0],origin[1]-c[:,2],(p[:,:,1].min(axis=1)+p[:,:,1].max(axis=1))/2+origin[2]]))
+    return np.concatenate(out) if out else np.zeros((0,3))
+
+def glazing_reach(panes,footprint):
+    # The building's panes stand inside its footprint (glass sits back in its reveal), on its walls or a set-back level's.
+    if not len(panes):return None
+    inside=shapely.contains_xy(footprint.buffer(.05),panes[:,0],panes[:,1])
+    return float(panes[inside,2].max()) if inside.any() else None
+
 def validate(root,names,report_prefix=None):
     root=safe_root(root);start=time.time();kit=read_json(NEXT/'Kit/catalogue.json');parts={};failures=[];results=[]
     for key,asset in kit['assets'].items():
@@ -93,10 +110,13 @@ def validate(root,names,report_prefix=None):
         paint=check_paint(name,root)
         if not paint.get('passed',paint.get('empty',False)):failures.append(name+': projected paint failed')
         architectures=read_json(folder/'architecture.json.gz');by_id={f['id']:f for f in layers.get('buildings',[])};arch=[a for a in architectures if 'scheme' in a];geoms=[shape(by_id[a['id']]['geometry']) for a in arch];tree=shapely.STRtree(geoms);repeat=0
-        core=box(*data['bounds_m']).difference(protected_box());tower_shafts=0;enclosed_shafts=[]
+        core=box(*data['bounds_m']).difference(protected_box());tower_shafts=0;enclosed_shafts=[];baked=None
         for a in arch:
             if not a.get('setbacks_source') or not core.covers(shape(by_id[a['id']]['geometry']).buffer(1.5)):continue
             reach=window_reach(records,a['id'])
+            if reach is None or reach<a['base_m']+a['height_m']*.5:
+                if baked is None:baked=glazing(folder/'architecture.glb.gz',m['origin_enu_m'])
+                reach=max([z for z in [reach,glazing_reach(baked,shape(by_id[a['id']]['geometry']))] if z is not None],default=None)
             if reach is None or reach<a['base_m']+a['height_m']*.5:
                 if enclosed_tower_shaft(a,by_id,arch):enclosed_shafts.append(a['id'])
                 else:failures.append(name+': blank upper tower shaft '+a['id'])

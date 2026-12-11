@@ -45,14 +45,18 @@ def plans(name):
         r=by_id[e['id']];r['ascending_reversed']=float(roads.z(*r['line'].coords[0]))>float(roads.z(*r['line'].coords[-1]));ends=shapely.union_all([Point(r['line'].coords[i]).buffer(2) for i in [0,-1]]);blocked=buildings.union(roads.surface.difference(ends));plan=layout(r,e,blocked,allowed);result.append({'id':e['id'],'amplitude_m':plan['amplitude_m'],'area_m2':plan['area'].area,'treads_m':[s['tread_m'] for s in plan['segments']],'steps':plan['steps'],'width_m':plan['width_m']})
     return result
 
+# Receipts of earlier editions stand while they left no unsuitable stair; a tile they left one on is finished again.
+# f7f3...: the script before stairs owned by a landmark cut were skipped (4 Dec 2026); that change alters no tile
+# finalized before it (checked over all 15 such tiles; only ep003_np009, rebuilt for Telegraph Hill, had such a stair).
+# 6115...: the script before a cut that only grazes a stair left it to this pass (11 Dec 2026).
+EARLIER=['881e7348072cbdb2d787f41e6bbee44d7faf781eb493629e84664e09af4858fb','f7f3a93854e244f7ec906b75c4c8edf01c580b9ead2fae790455113e3bf0c7f4','6115d5d2ad9967f6f079a9eef8596f3344675766f6f5260715d39c0c2281bc2f']
 def current(m,folder):
     old=m.get('stair_finalization')
     if not old:return not any(unsuitable(e) for e in read_json(folder/'engineering.json.gz'))
     paint=m.get('paint_finalization',{})
     def matches(f,h):return m['payload_sha256'].get(f)==h or (f=='markings.glb.gz' and paint.get('input_sha256')==h and paint.get('output_sha256')==m['payload_sha256'].get(f) and paint.get('transport_sha256')==m['payload_sha256'].get('transport.glb.gz'))
-    # f7f3...: the script before stairs owned by a landmark cut were skipped (4 Dec 2026); that change alters no tile
-    # finalized before it (checked over all 15 such tiles; only ep003_np009, rebuilt for Telegraph Hill, had such a stair).
-    return old['script_sha256'] in [sha(Path(__file__)), '881e7348072cbdb2d787f41e6bbee44d7faf781eb493629e84664e09af4858fb', 'f7f3a93854e244f7ec906b75c4c8edf01c580b9ead2fae790455113e3bf0c7f4'] and all(matches(f,h) for f,h in old['output_sha256'].items())
+    if not all(matches(f,h) for f,h in old['output_sha256'].items()):return False
+    return old['script_sha256']==sha(Path(__file__)) or (old['script_sha256'] in EARLIER and not any(unsuitable(e) for e in read_json(folder/'engineering.json.gz')))
 
 def original_mesh(r,e,roads,m,sloping=False):
     mesh=Mesh('original-stairs',clip=m['bounds_enu_m'],origin=m['origin_enu_m'],protect=True);line=r['line'];line=LineString(list(line.coords)[::-1]) if r['ascending_reversed'] else line;count=e['risers'];rise=e['top_m']-e['bottom_m'];station=0.;segments=[]
@@ -102,10 +106,16 @@ def landmark_area(m):
     from a3_landmarks import Cuts
     return Cuts(box(*m['bounds_enu_m'])).area
 def landmark_owned(r,area):
-    # A mapped stair a landmark's cut overlaps is the landmark's: its package carries the steps (Telegraph Hill's Filbert
-    # and Greenwich steps, N8), and a3_landmarks has already trimmed the generated stair inside the cut, so removing the
-    # original faces to close or re-lay it can never match ("Unmatched original stone triangles").
-    return not area.is_empty and r['poly'].intersection(area).area>.01
+    # A mapped stair a landmark's cut covers is the landmark's: its package carries the steps (Telegraph Hill's Filbert
+    # and Greenwich steps, N8). A cut that only grazes a stair (a landmark building beside it: East Bay ep029_np012, 0.2 of
+    # its 17.4 m2) leaves it to this pass, which finds its faces trimmed as a3_landmarks trimmed them (original_faces).
+    return not area.is_empty and r['poly'].intersection(area).area>r['poly'].area*.5
+
+def original_faces(r,e,roads,m,area,sloping=False):
+    from a3_landmarks import trim_mesh
+    mesh=original_mesh(r,e,roads,m,sloping)
+    if not area.is_empty and r['poly'].intersects(area):trim_mesh(mesh,area)
+    return mesh
 
 def remove_faces(mesh,old,strict=True):
     from a3_entries import face_key
@@ -131,7 +141,7 @@ def finalize(name,root=NEXT):
         painted=old and file=='markings.glb.gz' and m.get('paint_finalization',{}).get('input_sha256')==old['output_sha256'].get(file)
         if old and (m['payload_sha256'][file]==old['output_sha256'].get(file) or painted):source[file]=cache/file
         else:(cache/file).write_bytes((folder/file).read_bytes());source[file]=cache/file
-    folder,m,roads,allowed,buildings=inputs(name,root);owned=landmark_area(m);register_palette();mesh=load_mesh(source['transport.glb.gz'],m);terrain=load_mesh(source['terrain.glb.gz'],m);entries=read_json(source['engineering.json.gz']);graph=read_json(source['roads.json.gz']);props=read_json(source['instances.json.gz']);by_id={r['id']:r for r in roads.roads};repairs=[];areas=[];oldareas=[]
+    folder,m,roads,allowed,buildings=inputs(name,root);from a3_landmarks import Cuts;cuts=Cuts(box(*m['bounds_enu_m']));owned=cuts.area;register_palette();mesh=load_mesh(source['transport.glb.gz'],m);terrain=load_mesh(source['terrain.glb.gz'],m);entries=read_json(source['engineering.json.gz']);graph=read_json(source['roads.json.gz']);props=read_json(source['instances.json.gz']);by_id={r['id']:r for r in roads.roads};repairs=[];areas=[];oldareas=[]
     for i,e in enumerate(entries):
         if not unsuitable(e):continue
         if landmark_owned(by_id[e['id']],owned):continue   # the landmark rebuilt it; its cut already trimmed the original
@@ -141,13 +151,16 @@ def finalize(name,root=NEXT):
             except ValueError:pass
         if plan is None:
             from a4_fallbacks import close_stair,omission
-            removed=remove_faces(mesh,original_mesh(r,e,roads,m));closed=close_stair(graph,e['id']);entries[i]=dict(e,type='closed_stairs',runtime_traversal_allowed=False);oldareas.append(r['poly'])
+            removed=remove_faces(mesh,original_faces(r,e,roads,m,owned));closed=close_stair(graph,e['id']);entries[i]=dict(e,type='closed_stairs',runtime_traversal_allowed=False);oldareas.append(r['poly'])
+            rails=Mesh('closing-rails',origin=m['origin_enu_m'])
             for point in [r['line'].coords[0],r['line'].coords[-1]]:
                 c=np.asarray(point);direction=np.asarray(r['line'].coords[-1])-np.asarray(r['line'].coords[0]);direction/=np.linalg.norm(direction);side=np.array([-direction[1],direction[0]])*e['width_m']*.5;z=float(roads.z(*c))
-                mesh.bar([*(c-side),z+.9],[*(c+side),z+.9],.025,'metal',4)
-                for q in [c-side,c+side]:mesh.bar([*q,z],[*q,z+.9],.025,'metal',4)
+                rails.bar([*(c-side),z+.9],[*(c+side),z+.9],.025,'metal',4)
+                for q in [c-side,c+side]:rails.bar([*q,z],[*q,z+.9],.025,'metal',4)
+            if not owned.is_empty and r['poly'].intersects(owned):trim_mesh(rails,owned)   # a grazing landmark keeps its ground
+            for material,parts in rails.parts.items():mesh.parts[material].extend(parts)
             omission(m,name,'mapped_stair',e['id'],'No supported stair layout','closed stair',{'closed_graph_ids':closed,'removed_triangles':removed});repairs.append({'before':e,'after':entries[i],'removed_triangles':removed});continue
-        oldmesh=original_mesh(r,e,roads,m);removed=remove_faces(mesh,oldmesh);walls_removed=0
+        oldmesh=original_faces(r,e,roads,m,owned);removed=remove_faces(mesh,oldmesh);walls_removed=0
         # Remove whole superseded wall segments and their caps. Clipping the
         # whole transport mesh here amputated adjoining valid stair rails.
         envelope=plan['area'].union(r['poly']).buffer(.20)
@@ -168,7 +181,7 @@ def finalize(name,root=NEXT):
         if e['type']!='mapped_stairs' or e.get('a3_switchback'):continue
         r=by_id[e['id']]
         if not r['poly'].intersects(area) or landmark_owned(r,owned):continue
-        r['ascending_reversed']=float(roads.z(*r['line'].coords[0]))>float(roads.z(*r['line'].coords[-1]));remove_faces(mesh,original_mesh(r,e,roads,m));replacement=original_mesh(r,e,roads,m,True)
+        r['ascending_reversed']=float(roads.z(*r['line'].coords[0]))>float(roads.z(*r['line'].coords[-1]));remove_faces(mesh,original_faces(r,e,roads,m,owned));replacement=original_faces(r,e,roads,m,owned,True)
         for material,parts in replacement.parts.items():mesh.parts[material].extend(parts)
         adjoining.append(e['id'])
     # Superseded scoring and curb fragments must not cross the new treads.
@@ -177,7 +190,7 @@ def finalize(name,root=NEXT):
         if material not in ['stone','metal','wood']:detail.parts[material]=mesh.parts.pop(material)
     trim_mesh(detail,area)
     for material,parts in detail.parts.items():mesh.parts[material].extend(parts)
-    trim_mesh(terrain,area);fill=shapely.union_all(oldareas).difference(area)
+    trim_mesh(terrain,area);fill=shapely.union_all(oldareas).difference(area).difference(cuts.terrain)
     if not fill.is_empty:
         xmin,ymin,xmax,ymax=fill.bounds
         for x in np.arange(math.floor(xmin/2)*2,xmax,2):
