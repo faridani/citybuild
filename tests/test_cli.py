@@ -293,6 +293,70 @@ class Engine(unittest.TestCase):
             node = next(n for n in ast.parse(src).body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', None) == 'CLIP_POLICY')
             self.assertEqual(ast.literal_eval(node.value), out['clip'])                # --install --clip writes the same policy
 
+    def engine_run(self, folder, code):
+        """Run code in an engine folder against an empty workspace; its last printed line, read as JSON."""
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'citybuild.json').write_text((ENGINE.parent / 'cities' / 'san-francisco.json').read_text())
+            env = {**os.environ, 'CITYBUILD_WORKSPACE': d, 'PYTHONDONTWRITEBYTECODE': '1'}
+            out = subprocess.run([sys.executable, '-B', '-c', 'import sys;sys.path.insert(0,".")\n' + code], cwd=str(ENGINE / folder), env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stderr[-2000:])
+            return json.loads(out.stdout.strip().split('\n')[-1])
+
+    def test_tower_windows_count_at_their_storey_middle(self):
+        """The blank-shaft check reads a window at the middle of its storey cell: a two-storey house whose upper storey
+        (3.96 m) is taller than its lower one (3.61 m) has windows above half its height though its upper floor is below
+        it; a tower windowed only in its lower half still fails, and a merged window stack counts its openings."""
+        code = ('from a2_validate import window_reach;import json\n'
+                'w=lambda i,z,h,a="sunset_stucco/window":{"id":i,"asset":a,"position_enu_m":[0,0,z],"scale":[1,1,h/3.2]}\n'
+                'house=[w("h/0/1/0/0",18.65,3.61),w("h/1/0/0/0",22.26,3.96),{"id":"h/0/1/0/garage","asset":"sunset_stucco/garage","position_enu_m":[0,0,30],"scale":[1,1,1]}]\n'
+                'tower=[w(f"t/0/0/{k}/0",3*k,3,"service/window") for k in range(9)]\n'
+                'stack=[{**w("s/0/0/0/0",0,3,"service/window_stack2"),"source_openings":[{"id":"s/0/0/0/0","position_enu_m":[0,0,0]},{"id":"s/0/0/5/0","position_enu_m":[0,0,15]}]}]\n'
+                'print(json.dumps([window_reach(house,"h"),window_reach(tower,"t"),window_reach(stack,"s"),window_reach(house,"x")]))')
+        house, tower, stack, none = self.engine_run('citynext', code)
+        self.assertGreater(house, 18.65 + 7.57 / 2)           # passes: windows up to 24.24 m, half height 22.44 m
+        self.assertLess(22.26, 18.65 + 7.57 / 2)              # the upper floor itself lies below half the height
+        self.assertLess(tower, 60 / 2)                        # a 60 m tower windowed to 27 m is still blank above
+        self.assertAlmostEqual(stack, 16.5)
+        self.assertIsNone(none)
+
+    def test_steep_recessed_entries_become_street_doors(self):
+        """A recessed entry whose 23-step kit stair climbs a storey over 4.025 m becomes the kit's street door in the
+        same place (again on a second run, which finds the swapped part), or the window of the cells beside it where no
+        flight reaches the ground; one whose part is not a kit record (baked into the mesh) is reported. Receipts of the
+        earlier pass stand only while they left no unsuitable flight. A door set at grade by an earlier run is found again."""
+        code = ('import json,a3_entries as E,a4_fallbacks as F;from common import write_json,sha;from pathlib import Path\n'
+                'e={"building":"b","type":"recessed_tunnel","steps":23,"rise_m":4.3,"tread_m":.3,"landings":1,"door_enu_m":[10,27.8,7.3],"foot_enu_m":[10,20,3.0]}\n'
+                'kit=[{"id":"b/0/1/0/3","asset":"sunset_french/tunnel_entry","position_enu_m":[10.0004,20,3.0],"scale":[1,1,1.34]},{"id":"b/0/1/0/0","asset":"sunset_french/garage","position_enu_m":[4,20,3.0],"scale":[1,1,1]}]\n'
+                'one=E.tunnel_door(e,kit);two=E.tunnel_door(e,kit);swapped=kit[0]["asset"]\n'
+                'window=E.tunnel_door(e,kit,"window",{"sunset_french/window":{}})["after"]["asset"]\n'
+                'try:E.tunnel_door(e,kit,"bay",{});nopart=None\n'
+                'except ValueError as x:nopart=str(x)\n'
+                'try:E.tunnel_door(dict(e,building="c"),kit);missing=None\n'
+                'except ValueError as x:missing=str(x)\n'
+                'from common import WS;folder=WS/"entries-test";folder.mkdir()\n'
+                'def receipt(script,entries):\n'
+                '    write_json(folder/"entries.json.gz",entries);h=sha(folder/"entries.json.gz")\n'
+                '    return E.current({"entry_finalization":{"script_sha256":script,"output_sha256":{"entries.json.gz":h}},"payload_sha256":{"entries.json.gz":h}},folder)\n'
+                'flat=dict(e,type=None,steps=2,rise_m=.3,tread_m=.3)\n'
+                'states=[receipt(E.EARLIER[1],[e]),receipt(E.EARLIER[1],[flat]),receipt(sha(Path(E.__file__)),[e])]\n'
+                                'door=[{"id":"d/0/0/0/1","asset":"edwardian/entry","position_enu_m":[1,2,1.2]}];g={"building":"d","door_enu_m":[1,2,1.2]}\n'
+                'first=F.ground_entry(g,door,lambda x,y:.4)["after"]["position_enu_m"][2];again=F.ground_entry(g,door,lambda x,y:.4)["after"]["position_enu_m"][2]\n'
+                'print(json.dumps({"unsuitable":E.unsuitable(e),"one":one,"two":two,"kit":swapped,"window":window,"nopart":nopart,"missing":missing,"states":states,"grade":[first,again]}))')
+        out = self.engine_run('citynext', code)
+        self.assertTrue(out['unsuitable'])                    # 4.3 m / 23 steps = 18.7 cm risers
+        self.assertEqual((out['one']['before']['asset'], out['one']['after']['asset']), ('sunset_french/tunnel_entry', 'sunset_french/entry'))
+        self.assertEqual(out['one']['after']['position_enu_m'], [10.0004, 20, 3.0])   # same place and scale
+        self.assertEqual(out['one']['after']['scale'], [1, 1, 1.34])
+        self.assertEqual((out['two']['before']['asset'], out['two']['after']['asset']), ('sunset_french/entry', 'sunset_french/entry'))
+        self.assertEqual(out['kit'], 'sunset_french/entry')
+        self.assertEqual(out['window'], 'sunset_french/window')   # no flight fits: the window of the cells beside it
+        self.assertIn('No kit part sunset_french/bay', out['nopart'])
+        self.assertIn('Cannot identify unique recessed entry kit part', out['missing'])
+        self.assertEqual(out['states'], [False, True, True])  # earlier receipt with a steep flight left: finish again
+        self.assertEqual(out['grade'], [.4, .4])
+
     def test_a_clipped_building_stands_clear_of_the_cut(self):
         """A generated building crossing a landmark cut that asks to clip keeps its part outside the cut, 5 cm clear of
         it (clipped exactly at the cut, float slivers along it summed past a validator's cut-overlap limit)."""

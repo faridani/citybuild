@@ -8,10 +8,27 @@ from mesh import Mesh
 from validate import glb
 
 def unsuitable(r):return r['rise_m']/r['steps']>.175001 or r['tread_m']<.20
+# Receipts of earlier versions of this pass stand while they left no unsuitable flight; a tile they left one on is
+# finished again (ec91...: the pass before recessed entries too steep for their storey became street doors, 10 Dec 2026).
+EARLIER=['545859d830a45c25943865b68c15efa98f2c6c23bffcda1ba54b1680fb9eaa5b','ec9153765c2be76eb5909f7300599b1f120cf0b3f71b272b0b7f1a8d361788b1']
 def current(m,folder):
     old=m.get('entry_finalization')
     if not old:return not any(unsuitable(r) for r in read_json(folder/'entries.json.gz'))
-    return old['script_sha256'] in [sha(Path(__file__)), '545859d830a45c25943865b68c15efa98f2c6c23bffcda1ba54b1680fb9eaa5b'] and all(m['payload_sha256'].get(f)==h for f,h in old['output_sha256'].items())
+    if not all(m['payload_sha256'].get(f)==h for f,h in old['output_sha256'].items()):return False
+    return old['script_sha256']==sha(Path(__file__)) or (old['script_sha256'] in EARLIER and not any(unsuitable(r) for r in read_json(folder/'entries.json.gz')))
+
+def tunnel_door(entry,records,part='entry',catalogue=None):
+    # The kit's recessed entry (a2_kit tunnel_entry) climbs its storey in 23 steps, so in a storey over 23 x 17.5 cm =
+    # 4.025 m (lidar-measured ground storeys reach 5.5 m) its risers are too high, and no flight outside can stand in for
+    # a stair 7.8 m inside. Another part of the same style takes the portal's place (the street door, or the window of the
+    # cells beside it), same place and size. A part an earlier run of the pass already swapped counts, so finishing a tile
+    # again gives the same result.
+    foot=np.asarray(entry['foot_enu_m']);matches=[r for r in records if r['id'].startswith(entry['building']+'/') and r['asset'].endswith(('/tunnel_entry','/entry','/window')) and np.linalg.norm(np.asarray(r['position_enu_m'])-foot)<.01]
+    if len(matches)!=1:raise ValueError('Cannot identify unique recessed entry kit part: '+entry['building'])
+    r=matches[0];before=copy.deepcopy(r);asset=r['asset'].rsplit('/',1)[0]+'/'+part
+    if catalogue is not None and asset not in catalogue:raise ValueError('No kit part '+asset)
+    r['asset']=asset
+    return {'instance_id':r['id'],'before':before,'after':copy.deepcopy(r)}
 
 def solve(entry,support,blocked,allowed):
     c=np.asarray(entry['door_enu_m'][:2],float);nn=np.asarray(entry['foot_enu_m'][:2],float)-c;nn/=np.linalg.norm(nn);dd=np.array([-nn[1],nn[0]]);doorz=entry['door_enu_m'][2];choices=[]
@@ -98,8 +115,28 @@ def finalize(name,root=NEXT):
         except ValueError as e:
             mesh.parts.clear();mesh.parts.update(saved);return e
     from a4_fallbacks import ground_entry,omission
+    swapped=[]
     for i,r in enumerate(original):
         if not unsuitable(r):continue
+        if r.get('type')=='recessed_tunnel':
+            # The street door at the stair's foot, with steps down where its threshold stands above the ground outside (as
+            # the generator lays at its street doors). Where no flight fits (a house standing on its measured ground
+            # metres above the street), no door: the cell gets the window of the cells beside it, not a door in mid-air.
+            foot=np.asarray(r['foot_enu_m'],float);out=foot[:2]-np.asarray(r['door_enu_m'][:2],float);out/=np.linalg.norm(out)
+            rise=foot[2]-float(roads.support_z(*(foot[:2]+out*.3)))
+            steps=solve({'building':r['building'],'steps':1,'rise_m':0.,'tread_m':.3,'door_enu_m':foot.tolist(),'foot_enu_m':[*(foot[:2]+out),foot[2]]},roads.support_z,blocked,allowed) if rise>.06 else None
+            part='window' if rise>.06 and steps is None else 'entry'
+            kit=read_json(folder/'kit-instances.json.gz')
+            # A part baked into the architecture mesh (it touched a landmark cut or the tile edge) cannot be swapped.
+            try:door=tunnel_door(r,kit,part,read_json(NEXT/'Kit/catalogue.json')['assets'])
+            except ValueError as e:
+                omission(m,name,'entry_flight',r['building'],'Recessed entry stair too steep for its storey','recessed stair kept as generated',{'unresolved':str(e)});continue
+            if steps is not None and isinstance(swap(Mesh('no-flight'),flight(steps,m)),ValueError):
+                omission(m,name,'entry_flight',r['building'],'Recessed entry stair too steep for its storey','recessed stair kept as generated',{'unresolved':'steps for the street door did not fit the mesh'});continue
+            write_json(folder/'kit-instances.json.gz',kit);swapped.append(door);updated[i]=steps
+            fallback='street door in the portal, with steps down to the ground' if steps else 'street door in the portal, at grade' if part=='entry' else f'no entry on this front: the threshold stands {rise:.2f} m above the ground and no flight fits; the window of the cells beside it'
+            omission(m,name,'entry_flight',r['building'],'Recessed entry stair too steep for its storey',fallback,door)
+            repairs.append({'before':r,'after':steps,'removed_triangles':0,'kit_part':door});continue
         revised=solve(r,roads.support_z,blocked,allowed)
         # A flight the mesh does not hold exactly as recorded (other stone in its box: a neighbour's foundation, a cut) is
         # kept as generated, and a door whose kit part cannot be told apart keeps its height: feature-local omissions,
@@ -118,6 +155,12 @@ def finalize(name,root=NEXT):
                 omission(m,name,'entry_flight',r['building'],'Entry flight could not be revised','flight kept as generated',{'unresolved':str(removed)});continue
             updated[i]=revised
         repairs.append({'before':r,'after':revised,'removed_triangles':removed})
+    if swapped:
+        cat=read_json(NEXT/'Kit/catalogue.json')['assets'];kit=read_json(folder/'kit-instances.json.gz');s=m['stats']
+        kit_delta=sum(cat[d['after']['asset']]['lods'][0]['triangles']-cat[d['before']['asset']]['lods'][0]['triangles'] for d in swapped)
+        s['kit_triangles_lod0']+=kit_delta;s['near_with_kit_triangles']+=kit_delta;s['kit_parts']=dict(collections.Counter(r['asset'] for r in kit))
+        from a3_cache import fingerprint
+        m['cache']=fingerprint(name,{r['asset'] for r in kit})
     if source==arch:(cache/'architecture.glb.gz').write_bytes(arch.read_bytes())
     previous=m['stats']['meshes']['architecture']['triangles'];stats=mesh.write(arch);write_json(entries,[r for r in updated if r is not None]);delta=stats['triangles']-previous;m['stats']['meshes']['architecture']=stats;m['stats']['near_triangles']+=delta;m['stats']['near_with_kit_triangles']+=delta
     files=['architecture.glb.gz','entries.json.gz']+(['kit-instances.json.gz'] if m.get('omissions') else []);m['payload_sha256'].update({f:sha(folder/f) for f in files});result={'script_sha256':sha(Path(__file__)),'source_cache_key':key,'output_sha256':{f:sha(folder/f) for f in files},'repairs':repairs,'triangle_delta':delta,'seconds':round(time.time()-start,3)};m['entry_finalization']=result;write_json(folder/'manifest.json',m,True);print(name,'ENTRY',dumps(result),flush=True);return result

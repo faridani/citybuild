@@ -87,9 +87,12 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    1 m above that stands on its measured ground with steps down to the street, and one more than 1 m below keeps the
    front's level and stops its walls at the measured top); parks and lawns; mapped trees at their measured height,
    measured crowns nobody mapped (in place of procedural park planting), furniture and parking slots seated on the
-   delivered surfaces; cuts for installed landmarks; hidden-face culling, budget-aware secondary detail and
-   seam finishing between neighbouring tiles. Each tile is built in a staging folder and published only when complete
-   and checksummed.
+   delivered surfaces; cuts for installed landmarks; hidden-face culling, budget-aware secondary detail, entry flights
+   laid again where the first did not converge (a recessed entry whose 23-step stair would climb a storey taller than
+   4.025 m, with risers over 17.5 cm, becomes a street door in the same place, with steps down where its threshold stands
+   above the ground, or the window of the cells beside it where no flight of at most 12 steps reaches the ground) and
+   seam finishing between neighbouring tiles. Each tile is built in a staging folder and published only when complete and
+   checksummed.
 9. **render** (`a2_render.py`), **survey** (`f6_audit_render.py`), **overview** (`overview.py`): Cycles review images
    of a tile with its neighbours' far meshes (`a2_context.py`), street-level survey views every N metres, and plan-view
    maps. **quality** (`f6_lidar.py` against the generated tile, `quality.py`): every building's generated top against the
@@ -137,7 +140,10 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
 
 Generation is seeded from feature IDs; the same inputs and code give byte-identical meshes. Each tile's manifest stores
 a fingerprint of its inputs (source data, local elevation, coverage, style plan, landmark cuts, kit parts, lidar roofs)
-and of the code stages that made it; `generate --resume` rebuilds only tiles whose fingerprint changed.
+and of the code stages that made it; `generate --resume` rebuilds only tiles whose fingerprint changed. The finishing
+passes that follow the build (parking, culling, paint, entry flights, secondary detail) keep receipts of their own
+outside the fingerprint: when one of them changes, `generate --resume` finishes again only the tiles its receipt no
+longer covers, without building them again.
 
 ## Optional protected square
 
