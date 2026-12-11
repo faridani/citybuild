@@ -32,6 +32,12 @@ def enclosed_tower_shaft(a,by_id,architectures):
     cover=unary_union([shape(by_id[o['id']]['geometry']).simplify(.16,preserve_topology=True) for o in architectures if o['id']!=a['id'] and o['id'] in by_id and o['base_m']<=low and o['base_m']+o['height_m']>=high])
     return cover.covers(shaft.buffer(.25))
 
+def window_reach(records,ident):
+    # How high a building's windows reach, None without one. A window counts at the middle of its storey cell (kit cells
+    # stand 3.2 m tall at scale 1), not at the floor it stands on: on a two-storey building whose upper storey is the
+    # taller one (lidar levels), the upper floor lies below half the height though its windows rise well above it.
+    return max((p['position_enu_m'][2]+1.6*p.get('scale',r.get('scale',(1,1,1)))[2] for r in records if r['id'].startswith(ident+'/') and 'window' in r['asset'] for p in r.get('source_openings',[r])),default=None)
+
 def validate(root,names,report_prefix=None):
     root=safe_root(root);start=time.time();kit=read_json(NEXT/'Kit/catalogue.json');parts={};failures=[];results=[]
     for key,asset in kit['assets'].items():
@@ -90,8 +96,8 @@ def validate(root,names,report_prefix=None):
         core=box(*data['bounds_m']).difference(protected_box());tower_shafts=0;enclosed_shafts=[]
         for a in arch:
             if not a.get('setbacks_source') or not core.covers(shape(by_id[a['id']]['geometry']).buffer(1.5)):continue
-            windows=[r for r in records if r['id'].startswith(a['id']+'/') and 'window' in r['asset']]
-            if not windows or max(p['position_enu_m'][2] for r in windows for p in r.get('source_openings',[r]))<a['base_m']+a['height_m']*.5:
+            reach=window_reach(records,a['id'])
+            if reach is None or reach<a['base_m']+a['height_m']*.5:
                 if enclosed_tower_shaft(a,by_id,arch):enclosed_shafts.append(a['id'])
                 else:failures.append(name+': blank upper tower shaft '+a['id'])
             tower_shafts+=1
