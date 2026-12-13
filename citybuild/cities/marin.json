@@ -122,7 +122,9 @@
     }
   },
   "styles": {
-    "unknown_year": "osm_tags"
+    "unknown_year": "osm_tags",
+    "lower_storeys": true,
+    "note": "No assessor roll: the OSM building type picks the family, houses take their measured roofs, and a house on a lot falling away from its street shows the storeys under its main floor."
   },
   "domain": {
     "land_lat": 37.859,

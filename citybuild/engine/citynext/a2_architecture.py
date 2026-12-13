@@ -27,6 +27,18 @@ def front_basis(g,roads):
     return best
 
 UNKNOWN_YEAR=CONFIG.get('styles',{}).get('unknown_year')
+# A city without an assessor roll (osm_tags) draws its houses with the Sunset family's facades, but not as San Francisco's
+# Sunset rows: a house takes its measured roof, a street door rather than a recessed stair, and a garage in one of three.
+OSM_HOUSES=UNKNOWN_YEAR=='osm_tags'
+# San Francisco's geography in the fallback styles (the Sunset district west of x, the Edwardian flats east of x); off in
+# cities without a roll unless their config names it.
+SUNSET_WEST_OF=CONFIG.get('styles',{}).get('sunset_west_of_m',None if OSM_HOUSES else -3000)
+EDWARDIAN_EAST_OF=CONFIG.get('styles',{}).get('edwardian_east_of_m',None if OSM_HOUSES else -2500)
+# On a lot falling away from its street: daylight storeys under the main floor wherever the ground lies a storey below it.
+LOWER_STOREYS=bool(CONFIG.get('styles',{}).get('lower_storeys'));LOWER_H=2.9
+def lower_storeys(base,ground,most=2):
+    # Floors of the storeys under a main floor at base that stand clear of the ground there, highest first.
+    return [base-k*LOWER_H for k in range(1,most+1) if base-k*LOWER_H>=ground+.30]
 
 def select_style(f):
     p=f['properties'];g=shape(f['geometry']);year=p.get('year_built') or 0;use=str(p.get('use','')).lower();hood=str(p.get('neighborhood','')).lower();h=p['height_m'];v=seed(f['id']);rect=np.asarray(g.minimum_rotated_rectangle.exterior.coords);width=min(np.linalg.norm(rect[1]-rect[0]),np.linalg.norm(rect[2]-rect[1]))
@@ -38,14 +50,14 @@ def select_style(f):
         if b in ('apartments','residential','terrace','dormitory','yes'):return ['edwardian','marina','mediterranean','midcentury'][v%4]
         if b in ('commercial','retail','office','civic','public','hotel','school','university','church'):return 'infill' if v%2 else 'midcentury'
         if b in ('industrial','warehouse','manufacture','garage','garages','shed','service','hangar'):return 'midcentury'
-    if (g.centroid.x<-3000 or 'sunset' in hood) and width<18 and h<17:return STYLES[6+v%8]
+    if ((SUNSET_WEST_OF is not None and g.centroid.x<SUNSET_WEST_OF) or 'sunset' in hood) and width<18 and h<17:return STYLES[6+v%8]
     if h>19 or g.area>850:return 'masonry_tower' if year and year<1935 else 'midcentury' if year and year<1980 else 'infill'
     if year and year<=1900:return STYLES[v%3] if year==1900 else 'italianate' if year<1885 else 'stick' if year<1893 else 'queen_anne'
     if year and year<=1918:return 'edwardian'
     if year and year<=1940:return 'marina' if v%2 else 'mediterranean'
     if year and year>=1980:return 'infill'
     if year and year>=1940:return 'midcentury'
-    return 'edwardian' if h<17 and g.centroid.x>-2500 else 'midcentury'
+    return 'edwardian' if h<17 and (EDWARDIAN_EAST_OF is None or g.centroid.x>EDWARDIAN_EAST_OF) else 'midcentury'
 
 def style_plan():
     path=DATA/'a2-style-plan.json.gz';features={}
@@ -93,6 +105,10 @@ class Gable:
         v=np.asarray(x)*self.n[0]+np.asarray(y)*self.n[1];return self.eave+self.rise*(1-np.abs(v-self.vc)/self.half)
     def halves(self,g):
         c=self.n*self.vc;L=5000.;u=self.u;n=self.n
+        # The half-planes reach 5 km along the ridge from the frame's axis (c lies on it): a building farther out (all of
+        # the East Bay and Marin, the edges of San Francisco) lay beyond them and lost its roof planes. Reach past it.
+        x0,y0,x1,y1=g.bounds;far=max(abs(x*u[0]+y*u[1]) for x in (x0,x1) for y in (y0,y1))
+        if far>L-1:L=far+5000.
         for sign in (1,-1):
             hp=Polygon([c-u*L,c+u*L,c+u*L+n*L*sign,c-u*L+n*L*sign]);part=g.intersection(hp)
             if not part.is_empty:yield part
@@ -275,7 +291,7 @@ class Assemblies:
     if ground is not None and ground+.09-base>1.:base=ground+.09;roof=base+h
     # Roof colour: the aerial swatch of this roof when there is one (aerial.py), else the generator's defaults.
     colour=f'roof_aerial_{self.aerial[ident]}' if ident in self.aerial else None;flat_mat=colour or 'roof'
-    if L and L.get('shape')=='gable' and 'tower' not in kind and not kind.startswith('sunset'):
+    if L and L.get('shape')=='gable' and 'tower' not in kind and not (kind.startswith('sunset') and not OSM_HOUSES):
         eave_h=L['eave_m']-base;rise=L['ridge_m']-L['eave_m']
         if 2.6<=eave_h<=h+4 and .8<=rise<=8:h=eave_h;roof=base+h;gable=L
     elif L and L.get('shape') in ('hip','pyramid','mansard','gambrel','shed')+(('complex',) if SURFACE_ROOFS else ()) and 'tower' not in kind:
@@ -300,18 +316,30 @@ class Assemblies:
     sunset=kind.startswith('sunset');historic=kind in STYLES[:4];use=str(p.get('use','')).lower();mixed=any(w in use for w in ['mixres','mixed']);retail='retail' in use or (mixed and road['class'] in ['primary','secondary','tertiary']) or (mixed and self.poi_tree is not None and len(self.poi_tree.query(g.buffer(3),predicate='intersects'))>0) or 'shop' in p.get('tags',{}) or p.get('tags',{}).get('building')=='retail'
     if historic:body+='_timber'
     if sunset and h<5.3:fh=h;floors=1
+    row=sunset and not OSM_HOUSES   # one of San Francisco's Sunset rows: the recessed stair and the garage in every house
     # A continuous survey-shaped foundation reaches the street at every edge.
+    lower=LOWER_STOREYS and 'tower' not in kind;side=0
     for poly in polys(g):
         ring=list(shapely.geometry.polygon.orient(poly,sign=1).exterior.coords)
         for a,b in zip(ring,ring[1:]):
-            a=np.array(a);b=np.array(b);length=np.linalg.norm(b-a);count=max(1,math.ceil(length/3.));points=np.linspace(a,b,count+1)
+            a=np.array(a);b=np.array(b);length=np.linalg.norm(b-a);count=max(1,math.ceil(length/3.));points=np.linspace(a,b,count+1);side+=1
             ground_points=(roads.yard_z if hasattr(roads,'yard_z') else roads.z)(points[:,0],points[:,1])
             if getattr(roads,'outer_near',None) is not None:
                 # A front at the back of the pavement meets the pavement, not the hillside behind it.
                 ground_points=np.where(shapely.intersects_xy(roads.outer_near,points[:,0],points[:,1]),np.minimum(ground_points,roads.sidewalk_z(points[:,0],points[:,1])),ground_points)
             ground_points=ground_points-.18
             for k,(aa,bb) in enumerate(zip(points,points[1:])):
-                ga=float(ground_points[k]);gb=float(ground_points[k+1]);top=max(base+.28,ga+.24,gb+.24);mesh.quad([(*aa,ga),(*bb,gb),(*bb,top),(*aa,top)],'stone')
+                ga=float(ground_points[k]);gb=float(ground_points[k+1]);top=max(base+.28,ga+.24,gb+.24)
+                if lower and length>=.82:
+                    # Where the lot falls away (a hillside house below its street), the storeys under the main floor stand
+                    # in daylight: the style's window in every other bay, one over another, wall between, and the plinth
+                    # under the lowest.
+                    dd=(b-a)/length;nn=np.array([dd[1],-dd[0]]);mid=(aa+bb)/2;storeys=lower_storeys(base,max(ga,gb)+.18) if not roads.building_union.covers(Point(mid+nn*.4)) else []
+                    for j,z0 in enumerate(storeys):
+                        if k%2==0 and np.linalg.norm(bb-aa)>=1.8:self.put(f'{ident}/lower/{side}/{j}/{k}',kind+'/window',mid,z0,math.atan2(dd[1],dd[0]),(np.linalg.norm(bb-aa)/2.4,1,LOWER_H/3.2),scheme)
+                        else:mesh.wall(aa,bb,z0,z0+LOWER_H,body)
+                    if storeys:top=storeys[-1]+.28
+                mesh.quad([(*aa,ga),(*bb,gb),(*bb,top),(*aa,top)],'stone')
                 if core.covers(Point((aa+bb)/2)):self.foundation.append({'building':ident,'a_enu_m':[*aa,ga],'b_enu_m':[*bb,gb],'top_m':top,'step_m':abs(gb-ga)})
     # Towers have a separate podium, shaft, inset top. Heights are source data;
     # setbacks are explicitly interpretation, not unavailable lidar roof sections.
@@ -387,8 +415,8 @@ class Assemblies:
                         elif tier==0 and floor==0 and 'tower' in kind:part='lobby_entry' if col%3==0 else 'lobby_retail'
                         elif tier==0 and floor==0 and retail:part='shop/'+((self.sign_for(c) or ['CAFE','BOOKS','LAUNDRY','MARKET'][v%4]) if col==cells//2 and length>3 else 'plain')
                         elif tier==0 and floor==0 and front:
-                            if col==cells-1:part='tunnel_entry' if sunset and floors>=2 and cells>=2 and g.covers(Point(c-nn*8.2)) else 'entry'
-                            elif (sunset or (v%3==0 and not historic)) and col==0 and cw>2.3:part='garage'
+                            if col==cells-1:part='tunnel_entry' if row and floors>=2 and cells>=2 and g.covers(Point(c-nn*8.2)) else 'entry'
+                            elif (row or (v%3==0 and not historic)) and col==0 and cw>2.3:part='garage'
                         elif floor>0 and col==0 and front and not source_already_has_bay and kind in STYLES[:4]+['marina','sunset_bay','sunset_french','sunset_tudor','sunset_streamline']:part='bay'
                         key=part if '/' in part else kind+'/'+part
                         # If grade buries the opening, use real solid foundation masonry.

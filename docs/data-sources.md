@@ -37,7 +37,13 @@ dataset identifiers, columns and query parameters.
 - **Cities without a civic portal.** `cities/east-bay.json` builds Berkeley, Albany, El Cerrito, Emeryville, Oakland,
   Piedmont and Alameda from OpenStreetMap and Overture footprints with heights measured by the lidar survey
   (`sources.lidar.heights`; `citybuild lidar --heights`), styles from OpenStreetMap building types where no year is known
-  (`styles.unknown_year: osm_tags`), and the three Alameda County 2021 lidar collections (each tile reads the collection
+  (`styles.unknown_year: osm_tags`: houses take the Sunset family's facades but not San Francisco's Sunset rows, so they
+  keep their measured gable and hip roofs, a street door with steps rather than a recessed stair, and a garage in one of
+  three; San Francisco's Sunset district and Edwardian flats, which the fallback styles place by coordinate there, are
+  off unless `styles.sunset_west_of_m` and `styles.edwardian_east_of_m` name them), the storeys under a house's main
+  floor where its lot falls away from the street (`styles.lower_storeys`: each bay of the falling sides whose ground lies a
+  2.9 m storey or two below the main floor shows those storeys, windows in every other bay, with the plinth under the
+  lowest), and the three Alameda County 2021 lidar collections (each tile reads the collection
   whose index holds points there). Where they have no returns, fallback collections fill in, each only where the ones
   before it have none: San Francisco's 2023 survey on Yerba Buena Island, the 2018 Northern California wildfire survey
   (block 5b) in El Cerrito, Richmond, Kensington and along the ridge, and the 2010 San Francisco coast survey at
