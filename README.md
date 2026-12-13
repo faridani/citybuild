@@ -274,7 +274,8 @@ The geometry engine itself is city-neutral, and a city does not need a civic por
 Albany, El Cerrito, Emeryville, Oakland, Piedmont and Alameda) builds its buildings from OpenStreetMap and Overture
 footprints, measures their heights and roofs from the USGS 3DEP lidar (several survey collections per config; each tile
 reads the one its index says covers it, and the others, then older or wider fallback surveys, fill only the ground
-still without returns), picks styles from OpenStreetMap building types where no year is known, and
+still without returns), picks styles from OpenStreetMap building types where no year is known (houses keep their
+measured roofs, and a hillside house shows the storeys under its main floor on the side where its lot falls away), and
 continues San Francisco's tile grid so the two line up across the bay. Its hills rise to 581 m (Vollmer Peak), more than
 the 327.67 m over the datum a 16-bit centimetre grid holds, so its elevation grid is stored as int32 (San Francisco's
 stays int16):
@@ -283,6 +284,12 @@ stays int16):
 citybuild init eastbay --city east-bay            # or --around 37.8053,-122.2725,1000 for downtown Oakland
 citybuild -w eastbay run --all                    # fetch, overture, prepare, kit, library, lidar (+ heights), aerial, generate, render
 ```
+
+| ![Berkeley flats, before](docs/images/eastbay-houses-gables-before.jpg) | ![Berkeley flats, after](docs/images/eastbay-houses-gables-after.jpg) |
+|---|---|
+| Berkeley's flats, before: every house a flat box at its roof's median height, like San Francisco's Sunset rows. | After: houses under the gable roofs the lidar measured. |
+| ![Oakland hills, before](docs/images/eastbay-houses-hillside-before.jpg) | ![Oakland hills, after](docs/images/eastbay-houses-hillside-after.jpg) |
+| A house in the Oakland hills, before: on the side where its lot falls away, a blank wall below the main floor. | After: the storeys under the main floor stand in daylight (`styles.lower_storeys`). |
 
 `cities/marin.json` continues the grid north across the Golden Gate: the Marin Headlands (Fort Baker, Fort Barry,
 Rodeo Beach, Point Bonita), Sausalito, Marin City, Strawberry, the south of Mill Valley, Tiburon, Belvedere and Angel

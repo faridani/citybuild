@@ -293,11 +293,11 @@ class Engine(unittest.TestCase):
             node = next(n for n in ast.parse(src).body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', None) == 'CLIP_POLICY')
             self.assertEqual(ast.literal_eval(node.value), out['clip'])                # --install --clip writes the same policy
 
-    def engine_run(self, folder, code):
-        """Run code in an engine folder against an empty workspace; its last printed line, read as JSON."""
+    def engine_run(self, folder, code, city='san-francisco'):
+        """Run code in an engine folder against an empty workspace of a city; its last printed line, read as JSON."""
         import os
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / 'citybuild.json').write_text((ENGINE.parent / 'cities' / 'san-francisco.json').read_text())
+            (Path(d) / 'citybuild.json').write_text((ENGINE.parent / 'cities' / (city + '.json')).read_text())
             env = {**os.environ, 'CITYBUILD_WORKSPACE': d, 'PYTHONDONTWRITEBYTECODE': '1'}
             out = subprocess.run([sys.executable, '-B', '-c', 'import sys;sys.path.insert(0,".")\n' + code], cwd=str(ENGINE / folder), env=env,
                                  capture_output=True, text=True)
@@ -320,6 +320,35 @@ class Engine(unittest.TestCase):
         self.assertLess(tower, 60 / 2)                        # a 60 m tower windowed to 27 m is still blank above
         self.assertAlmostEqual(stack, 16.5)
         self.assertIsNone(none)
+
+    def test_houses_in_a_city_without_an_assessor_roll(self):
+        """San Francisco keeps its Sunset district and Edwardian flats in the fallback styles; a city without an assessor
+        roll (osm_tags) does not place styles by San Francisco's coordinates, and shows the storeys under a hillside
+        house's main floor that stand clear of the ground on the side where its lot falls away."""
+        code = ('import json;from shapely.geometry import box,mapping;import a2_architecture as A\n'
+                'f=lambda x:{"id":"way/9","geometry":mapping(box(x,0,x+8,12)),"properties":{"height_m":7.,"tags":{"building":"roof"},"attribute_source":"OSM"}}\n'
+                'print(json.dumps([A.select_style(f(-3500)),A.select_style(f(-2800)),A.select_style(f(500)),A.OSM_HOUSES,A.LOWER_STOREYS,'
+                'A.lower_storeys(10.,3.),A.lower_storeys(10.,6.7),A.lower_storeys(10.,7.)]))')
+        west, middle, east, osm, lower, two, one, none = self.engine_run('citynext', code)
+        self.assertTrue(west.startswith('sunset'))            # San Francisco: west of x = -3,000 m, the Sunset district
+        self.assertEqual((middle, east), ('midcentury', 'edwardian'))
+        self.assertEqual((osm, lower), (False, False))
+        self.assertEqual(two, [7.1, 4.2])                     # 2.9 m storeys under a main floor at 10 m, clear of ground at 3 m
+        self.assertEqual(one, [7.1])
+        self.assertEqual(none, [])
+        west, middle, east, osm, lower, *_ = self.engine_run('citynext', code, 'east-bay')
+        self.assertEqual((west, middle, east), ('edwardian', 'edwardian', 'edwardian'))
+        self.assertEqual((osm, lower), (True, True))
+
+    def test_gable_roofs_far_from_the_origin(self):
+        """A measured gable's two roof halves cover its footprint wherever it stands: the half-planes once reached 5 km
+        along the ridge from the frame's axis, so a house 13 km east (the East Bay) lost its roof planes."""
+        code = ('import json;from shapely.geometry import box;import a2_architecture as A\nout=[]\n'
+                'for X in (100.,13000.,-7300.):\n'
+                '    g=box(X,0,X+8,12);gab=A.Gable(g,{"ridge_axis_deg":0.,"centroid_enu_m":[X+4,6.],"ridge_offset_m":0.},3.,2.)\n'
+                '    out.append(round(sum(h.area for h in gab.halves(g)),6))\n'
+                'print(json.dumps(out))')
+        self.assertEqual(self.engine_run('citynext', code), [96.0, 96.0, 96.0])
 
     def test_steep_recessed_entries_become_street_doors(self):
         """A recessed entry whose 23-step kit stair climbs a storey over 4.025 m becomes the kit's street door in the
