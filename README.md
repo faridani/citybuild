@@ -317,8 +317,20 @@ citybuild -w yosemite region-render --around 37.7383,-119.5856,6000
 | El Capitan across the valley from the tip of Taft Point. | South Lake Tahoe and the lake from Heavenly's slopes. |
 
 Review renders of the config's views, all overlooks checked on 3DEP's heights. Granite replaces the ground texture on
-steep ground; the trees are the street library's models, scaled to LANDFIRE's heights and cleared round each
-camera.
+steep ground; the trees are the street library's Sierra species, chosen per tree by elevation and class, scaled to
+LANDFIRE's heights and cleared round each camera.
+
+| ![Before: the coastal pine as round cards](docs/images/region-forest-before.jpg) | ![After: Sierra species](docs/images/region-forest-after.jpg) |
+|---|---|
+| Before: every conifer the coastal Monterey pine, whose far LOD reads as round leaf clumps. | After: white and red fir, Jeffrey and ponderosa pine and incense cedar by elevation, each at the LOD its distance asks. |
+| ![Before, at eye height](docs/images/region-forest-close-before.jpg) | ![After, at eye height](docs/images/region-forest-close-after.jpg) |
+| The same slope west of Tahoe City at eye height, before. | After: pines with needle tufts and orange plated trunks, fir spires beyond. |
+
+![Six Sierra species](docs/images/streetlib-sierra-species.jpg)
+
+The street library's Sierra species, large: ponderosa and Jeffrey pine, red and white fir, incense cedar and California
+black oak (`citybuild streetlib --category trees`; original procedural models, each small, medium and large with three
+LODs).
 
 Areas can follow roads instead of filling a rectangle. `cities/bay-to-sierra.json` has four, 10 km either side of the
 road: I-80 from the Carquinez Strait to Truckee, US-50 from Sacramento to South Lake Tahoe, CA-120 from Manteca to

@@ -13,11 +13,22 @@ SPECIES={
  'coast_live_oak':('Quercus agrifolia',(4.5,8,13),.52,.25,'oak',(.12,.19,.065)),
  'eucalyptus':('Eucalyptus globulus',(7,15,25),.30,.50,'lance',(.15,.25,.20)),
  'canary_date_palm':('Phoenix canariensis',(6,9,13),.36,.6,'palm',(.1,.2,.06)),
- 'mexican_fan_palm':('Washingtonia robusta',(10,16,23),.16,.85,'palm',(.1,.2,.06))}
+ 'mexican_fan_palm':('Washingtonia robusta',(10,16,23),.16,.85,'palm',(.1,.2,.06)),
+ # Sierra Nevada species for the regional layer (sierra.py; the oak in refine_trees.py).
+ 'ponderosa_pine':('Pinus ponderosa',(9,22,38),.21,.45,'ponderosa_tuft',(.14,.20,.075)),
+ 'jeffrey_pine':('Pinus jeffreyi',(8,18,32),.19,.40,'jeffrey_tuft',(.11,.17,.12)),
+ 'red_fir':('Abies magnifica',(8,22,42),.10,.20,'red_fir_spray',(.10,.165,.13)),
+ 'white_fir':('Abies concolor',(8,20,38),.12,.16,'white_fir_spray',(.16,.215,.19)),
+ 'incense_cedar':('Calocedrus decurrens',(7,17,32),.15,.12,'cedar_spray',(.13,.19,.07)),
+ 'california_black_oak':('Quercus kelloggii',(5,10,18),.42,.30,'black_oak',(.13,.20,.065))}
+SIERRA=('ponderosa_pine','jeffrey_pine','red_fir','white_fir','incense_cedar')
 SIZES=('small','medium','large')
 def ids():return ['tree_'+s+'_'+z for s in SPECIES for z in SIZES]
 
 def leaf_texture(shape,col):
+    if shape.endswith(('_tuft','_spray')) or shape=='black_oak':
+        from sierra import leaf_texture as sierra_leaves
+        return sierra_leaves(shape,col)
     path=OUT/'Textures'/('leaves_'+shape+'_v3.png');path.parent.mkdir(parents=True,exist_ok=True)
     if not path.exists():
         n=512;yy,xx=np.mgrid[0:1:complex(n),0:1:complex(n)];a=np.zeros((n,n));rgb=np.zeros((n,n,3));rng=np.random.default_rng(471)
@@ -129,4 +140,7 @@ def palm(spec,size):
 def build(asset):
     from refine_trees import broadleaf
     key=asset[5:];spec,size=key.rsplit('_',1)
+    if spec in SIERRA:
+        from sierra import conifer
+        return conifer(spec,size)
     return palm(spec,size) if spec in ('canary_date_palm','mexican_fan_palm') else broadleaf(spec,size)

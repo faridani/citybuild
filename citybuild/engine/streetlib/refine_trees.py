@@ -13,7 +13,8 @@ ARCH={
  'monterey_cypress':(8,.20,.45,.73,(.30,.25,.21)),
  'monterey_pine':(15,.34,.31,.98,(.28,.22,.17)),
  'coast_live_oak':(8,.16,.54,.50,(.25,.23,.19)),
- 'eucalyptus':(8,.40,.29,.96,(.48,.46,.38))}
+ 'eucalyptus':(8,.40,.29,.96,(.48,.46,.38)),
+ 'california_black_oak':(9,.20,.46,.50,(.15,.14,.13))}
 
 def blend_scaffold(o,H):
     # Fuse the load-bearing forks, while keeping fine terminal twigs separate.
@@ -41,6 +42,9 @@ def bark(spec,colour):
             rgb=np.where((patches>.55)[:,:,None],np.array((.46,.46,.36)),rgb);rgb=np.where((patches<-.75)[:,:,None],np.array((.31,.35,.28)),rgb)
         elif spec=='eucalyptus':
             strips=np.sin(xx*38+np.sin(yy*8)*.8);rgb=np.where((strips>.78)[:,:,None],np.array((.22,.20,.16)),rgb)
+        elif spec=='california_black_oak':
+            # Near-black bark broken into small square plates by vertical and horizontal cracks.
+            cracks=(np.abs(np.sin(xx*TAU*14+np.sin(yy*TAU*3)*.8))>.93)|(np.abs(np.sin(yy*TAU*20+np.sin(xx*TAU*5)))>.95);rgb=np.where(cracks[:,:,None],np.array(colour)*.45,rgb)
         elif spec=='ficus':rgb=np.array(colour)[None,None,:]*(.96+noise+.025*np.sin(xx*50+yy*16))[:,:,None]
         arr=np.ones((n,n,4),np.float32);arr[:,:,:3]=np.clip(rgb,0,1);im=bpy.data.images.new(path.stem,width=n,height=n);im.pixels.foreach_set(arr.ravel());im.filepath_raw=str(path);im.file_format='PNG';im.save();bpy.data.images.remove(im)
     m=material('bark');p=m.node_tree.nodes.get('Principled BSDF');tex=m.node_tree.nodes.new('ShaderNodeTexImage');tex.image=bpy.data.images.load(str(path),check_existing=True);m.node_tree.links.new(tex.outputs['Color'],p.inputs['Base Color']);p.inputs['Roughness'].default_value=.82
@@ -49,7 +53,7 @@ def broadleaf(spec,size):
     from trees import SPECIES,SIZES,Batch,leaf_mat
     latin,heights,_,clear,shape,col=SPECIES[spec];H=heights[SIZES.index(size)];seed=731+list(SPECIES).index(spec)*113+SIZES.index(size)*23;rng=random.Random(seed)
     n,base,spread,leader,barkcol=ARCH[spec];R=H*spread;rad=H*(.025 if spec not in ('ficus','coast_live_oak','new_zealand_christmas') else .038)
-    wood=Batch();twigs=Batch();leaf=Batch();lean=.16 if spec=='monterey_cypress' else .065 if spec=='eucalyptus' else .025
+    wood=Batch();twigs=Batch();leaf=Batch();lean=.16 if spec=='monterey_cypress' else .065 if spec in ('eucalyptus','california_black_oak') else .025
     def trunk_at(t):return Vector((H*lean*t*t,H*.018*math.sin(t*4),H*t))
     trunkts=np.linspace(0,leader,19)
     if spec!='new_zealand_christmas':wood.branch([trunk_at(t) for t in trunkts],[rad*(1-.91*t/leader)*(1+.65*math.exp(-t*40)) for t in trunkts],20)
@@ -70,13 +74,14 @@ def broadleaf(spec,size):
         elif spec=='monterey_pine':
             tier=j//3;rootz=.36+tier*.115+rng.uniform(-.035,.035);a=(j%3)*TAU/3+tier*.83+rng.uniform(-.35,.35);reach=R*(1-tier*.12)*rng.uniform(.65,1.18);tipz=H*(rootz+rng.uniform(.01,.09))
         elif spec=='coast_live_oak':rootz=base+.06*(j%3);reach=R*rng.uniform(.80,1.13);tipz=H*(.43+.12*(j%3)/2)
+        elif spec=='california_black_oak':rootz=base+.07*(j%3);reach=R*rng.uniform(.70,1.12);tipz=H*(.46+.16*(j%3)/2)   # limbs climb and spread, crown rounded
         else:rootz=base+.41*q;reach=R*(1-q*.50)*rng.uniform(.8,1.08);tipz=H*(rootz+.12)
         root=trunk_at(rootz);direction=Vector((math.cos(a),math.sin(a),0))
         if spec=='new_zealand_christmas':
             root+=direction*H*.055;wood.branch([direction*rad*.6,root*.45,root],[rad*.60,rad*.48,rad*.37],12)
         tip=direction*reach+Vector((H*lean*.65,0,tipz));mid=root.lerp(tip,.46)
         mid.z+=H*(.07 if spec in ('london_plane','flowering_plum') else -.045 if spec in ('coast_live_oak','ficus') else .01)
-        if spec=='coast_live_oak':mid+=Vector((-direction.y,direction.x,0))*H*.08
+        if spec in ('coast_live_oak','california_black_oak'):mid+=Vector((-direction.y,direction.x,0))*H*.08
         elif spec=='monterey_cypress':mid+=Vector((-direction.y,direction.x,0))*H*rng.uniform(-.065,.065);mid.z-=H*.045
         pts=spline([root,root.lerp(mid,.38),mid,tip],4);wood.branch(pts,[rad*(.68 if base<.25 else .48)*(1-k/(len(pts)-1))**1.05+.008 for k in range(len(pts))],12)
         for branch in range(5):
@@ -92,7 +97,7 @@ def broadleaf(spec,size):
     # Foliage follows the twig axes. No spherical canopy fill; open scaffold
     # windows remain between individual boughs even on dense evergreen crowns.
     sprays=36 if spec not in ('ginkgo','eucalyptus') else 25
-    size0={'lobed':.28,'oval':.24,'flower':.23,'plum':.22,'fan':.24,'scale':.31,'needle':.35,'oak':.22,'lance':.29}[shape]*(H/8)**.38
+    size0={'lobed':.28,'oval':.24,'flower':.23,'plum':.22,'fan':.24,'scale':.31,'needle':.35,'oak':.22,'lance':.29,'black_oak':.40}[shape]*(H/8)**.38
     for start,end,az in terminal:
         for k in range(sprays):
             t=rng.uniform(.20,1.15);c=start.lerp(end,t);cross=Vector((-math.sin(az),math.cos(az),0));offset=R*(.085 if spec not in ('ginkgo','eucalyptus') else .047)

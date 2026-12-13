@@ -1,5 +1,5 @@
 """Review renders of regional chunks (Blender Cycles): terrain, water and roads of the chunks given, their trees as
-instances of street-library models (a conifer for 'conifer', an oak for 'broadleaf'), under a sky with haze.
+instances of street-library models (a Sierra species per tree by elevation and class, species.py), under a sky with haze.
 
     blender -b --factory-startup --python citybuild/engine/regional/render.py -- <region folder> <chunk,chunk,...> <out> <width> <street library>
 
@@ -14,9 +14,12 @@ The ground texture is projected from above, so on a cliff one texel runs down th
 is steeper than 30-50 degrees the colour is granite from noise in world space instead, and all ground gets a fine grain
 and bump at metre scale (the texture's texels are 7.8 m). An overlook is a clearing: trees within 20 m of its camera,
 or within 60 m inside its lens's view, are left out of the render (the chunk data keeps them); other views keep every
-tree. Trees are
-drawn only when the street library holds their models; render.json in the output folder lists the views rendered, the
-views left out and why, the trees drawn, cleared and not drawn. Device and threads from CITYBUILD_DEVICE /
+tree. Each tree's species follows the Sierra's forest belts by its elevation and class, mixed by its position; its
+specimen is the size nearest its height, and its LOD the full model within 120 m of a ground-level camera, LOD1 within
+450 m, else the silhouette. A species the street library lacks is drawn as the class's coastal model (Monterey pine, coast
+live oak), and render.json says so. Trees are drawn only when the street library holds their models; render.json in the
+output folder lists the views rendered, the views left out and why, the trees drawn by model and LOD and by species,
+cleared and not drawn. Device and threads from CITYBUILD_DEVICE /
 CITYBUILD_THREADS (engine/device.py)."""
 import bpy, sys, os, json, gzip, math, tempfile
 from pathlib import Path
@@ -52,7 +55,7 @@ def load(path, origin):
     return new
 
 
-lo = Vector((1e12, 1e12, 1e12)); hi = Vector((-1e12, -1e12, -1e12))
+lo = Vector((1e12, 1e12, 1e12)); hi = Vector((-1e12, -1e12, -1e12)); frame_datum = None
 trees = {'conifer': [], 'broadleaf': []}
 ground_objects, boxes, loaded = [], [], []
 for name in chunks:
@@ -61,7 +64,7 @@ for name in chunks:
         print(f'CHUNK {name}: no manifest in {folder}; left out', flush=True)
         continue
     m = json.loads((folder / 'manifest.json').read_text())
-    boxes.append(tuple(m['bounds_enu_m'])); loaded.append(name)
+    boxes.append(tuple(m['bounds_enu_m'])); loaded.append(name); frame_datum = m.get('frame', {}).get('vertical_datum_m', frame_datum)
     o = m['origin_enu_m']
     for f in ('terrain-lod0.glb.gz', 'water.glb.gz', 'roads.glb.gz'):
         objs = load(folder / f, o)
@@ -231,20 +234,50 @@ for cls, P in trees.items():
 for name, k in cleared.items():
     print(f'VIEW {name}: {k} trees cleared round the camera', flush=True)
 
-# Trees: street-library models instanced on point clouds (geometry nodes), scaled to each tree's height.
+# Trees: street-library models instanced on point clouds (geometry nodes), scaled to each tree's height. Each tree's
+# species comes from its elevation and class (species.py), its specimen from its height, its LOD from its distance to the
+# nearest ground-level camera; a species the library lacks is drawn as its class's coastal model, and said so.
+import species as sp
 catalogue = json.loads((library / 'catalogue.json').read_text()) if (library / 'catalogue.json').exists() else None
 assets = {a['id']: a for a in (catalogue or {'assets': []})['assets']}
-drawn, not_drawn = {}, []
-for cls, asset_id in (('conifer', 'tree_monterey_pine_large'), ('broadleaf', 'tree_coast_live_oak_large')):
-    pts = trees[cls]
-    if not len(pts):
+datum = float(frame_datum if frame_datum is not None else world.DATUM)
+eyes = [(e.x, e.y) for n, e, t, l in plans if not n.startswith('aerial')]
+specimens = {}
+for a in assets.values():
+    if a.get('category') == 'trees' and a.get('size') and a['id'].startswith('tree_'):
+        specimens.setdefault(a['id'][5:-len(a['size']) - 1], {})[a['size']] = float(a['nominal_height_m'])
+drawn, not_drawn, species_drawn, fallback = {}, [], {}, {}
+groups = {}
+for cls, P in trees.items():
+    if not len(P):
         continue
-    a = assets.get(asset_id)
-    lod = (a['files'].get('lod2') or a['files'].get('lod1') or a['files']['lod0']) if a else None
-    why = (f'no street library at {library} (catalogue.json)' if catalogue is None else f'no {asset_id} in {library / "catalogue.json"}'
+    names = sp.choose(P[:, 0], P[:, 1], P[:, 2] + datum, cls)
+    near = np.full(len(P), np.inf)
+    for ex, ey in eyes:
+        near = np.minimum(near, np.hypot(P[:, 0] - ex, P[:, 1] - ey))
+    levels = sp.lods(near)
+    for name in sorted(set(names)):
+        m = names == name
+        if name in specimens:
+            ids = np.array(['tree_' + name + '_' + z for z in sp.sizes(P[m, 3], specimens[name])], dtype=object)
+        else:
+            ids = np.full(int(m.sum()), sp.FALLBACK[cls], dtype=object);fallback[name] = fallback.get(name, 0) + int(m.sum())
+        for aid in sorted(set(ids)):
+            for level in ('lod0', 'lod1', 'lod2'):
+                k = (ids == aid) & (levels[m] == level)
+                if k.any():
+                    groups.setdefault((aid, level), []).append(P[m][k])
+        species_drawn[name] = species_drawn.get(name, 0) + int(m.sum())
+for name, n in fallback.items():
+    print(f'TREES: {n} {name} trees drawn as their class\'s coastal model (the street library has no {name})', flush=True)
+for (aid, level), parts in sorted(groups.items()):
+    pts = np.concatenate(parts)
+    a = assets.get(aid)
+    lod = (a['files'].get(level) or a['files'].get('lod2') or a['files'].get('lod1') or a['files']['lod0']) if a else None
+    why = (f'no street library at {library} (catalogue.json)' if catalogue is None else f'no {aid} in {library / "catalogue.json"}'
            if a is None else f'{library / lod["file"]} is missing' if not (library / lod['file']).exists() else None)
     if why:
-        not_drawn.append(f'{len(pts)} {cls} trees: {why}')
+        not_drawn.append(f'{len(pts)} trees as {aid}: {why}')
         print(f'TREES NOT DRAWN: {not_drawn[-1]}', flush=True)
         continue
     objs = load(library / lod['file'], (0, 0, -10000))
@@ -257,14 +290,15 @@ for cls, asset_id in (('conifer', 'tree_monterey_pine_large'), ('broadleaf', 'tr
         bpy.ops.object.join(); model = bpy.context.view_layer.objects.active
     model.location = (0, 0, -10000)
     nominal = float(a.get('nominal_height_m', 20))
-    mesh = bpy.data.meshes.new(cls + '-points')
+    key = aid + '-' + level
+    mesh = bpy.data.meshes.new(key + '-points')
     mesh.vertices.add(len(pts))
     mesh.vertices.foreach_set('co', pts[:, :3].ravel())
     attr = mesh.attributes.new('tree_scale', 'FLOAT', 'POINT')
     attr.data.foreach_set('value', pts[:, 3] / nominal)
-    obj = bpy.data.objects.new(cls + '-trees', mesh)
+    obj = bpy.data.objects.new(key + '-trees', mesh)
     sc.collection.objects.link(obj)
-    ng = bpy.data.node_groups.new(cls + '-instances', 'GeometryNodeTree')
+    ng = bpy.data.node_groups.new(key + '-instances', 'GeometryNodeTree')
     ng.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
     ng.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
     gi = ng.nodes.new('NodeGroupInput'); go = ng.nodes.new('NodeGroupOutput')
@@ -279,7 +313,7 @@ for cls, asset_id in (('conifer', 'tree_monterey_pine_large'), ('broadleaf', 'tr
     ng.links.new(rot.outputs['Value'], inst.inputs['Rotation'])
     ng.links.new(inst.outputs['Instances'], go.inputs['Geometry'])
     mod = obj.modifiers.new('instances', 'NODES'); mod.node_group = ng
-    drawn[cls] = len(pts)
+    drawn[key] = len(pts)
 
 # Sky and a low warm sun from the west-north-west.
 wd = bpy.data.worlds.new('sky'); sc.world = wd; wd.use_nodes = True
@@ -324,6 +358,7 @@ for name, eye, target, lens in plans:
     shot(name, eye, target, lens)
 (out / 'render.json').write_text(json.dumps({'schema': 'citybuild-region-render/1', 'chunks': loaded, 'views': [p[0] for p in plans],
                                              'left_out': [{'view': n, 'why': w} for n, w in left_out], 'trees_drawn': drawn,
+                                             'tree_species': species_drawn, 'species_drawn_as_coastal_model': fallback,
                                              'eye_over_ground_ahead_m': over_ahead, 'overlooks': sorted(n for n, f in overlook.items() if f),
                                              'trees_cleared_at_cameras': cleared, 'trees_not_drawn': not_drawn,
                                              'steep_ground_materials': steep_materials}, indent=1))

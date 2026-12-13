@@ -39,8 +39,12 @@ roof models, levels, tree crowns, raised structures) and `engine/aerial_kit.py` 
    and the material palette. Pure Python glTF writing (`mesh.py`).
 4. **assets**, **palms**, **library**, **streetlib**: CC0 textures and a tree from Poly Haven; procedural palms;
    the instance library (`library.py`: procedural benches, bins, hydrants, shelters, signals, street lights, poles,
-   conifers; in Blender also the broadleaf tree, palm and shop signs); the detailed street library (89 assets:
-   39 trees of 13 species, 14 vehicles, 4 transit vehicles, 6 signal assemblies, 26 furniture pieces).
+   conifers; in Blender also the broadleaf tree, palm and shop signs); the detailed street library (107 assets:
+   57 trees of 19 species, 14 vehicles, 4 transit vehicles, 6 signal assemblies, 26 furniture pieces). The trees are
+   the city's 13 street species and six of the Sierra Nevada for the regional layer (`streetlib/sierra.py`): ponderosa
+   and Jeffrey pine (a clear trunk of orange plated bark under an open crown of needle tufts), red and white fir (dense
+   spires of flat needle sprays), incense cedar (a flared, fibrous trunk under fans of scale leaves held upright) and
+   California black oak, each small, medium and large with LOD0-2. Their far LODs keep needle bursts and sprays.
 5. **lidar** (`f6_lidar.py --write-roofs`, `lidar_kit.py`): for each tile, the USGS 3DEP Entwine Point Tiles down to
    octree depth 8 (13 to 19 points per m2 in San Francisco's 2023 survey, about one in Alameda County's 2021 surveys,
    whose octrees span more ground) and four 1 m grids: surface, bare earth, single-return surface and foliage share

@@ -35,8 +35,25 @@ def tree_silhouette(o,target):
     path=OUT/'Textures'/('canopy_cluster_'+images[0].name.split('.')[0]+'.png');path.parent.mkdir(parents=True,exist_ok=True)
     if not path.exists():
         original=np.array(images[0].pixels[:]).reshape(-1,4);colour=original[original[:,3]>.5,:3].mean(0);n=512;yy,xx=np.mgrid[-1:1:complex(n),-1:1:complex(n)];rgb=np.zeros((n,n,3));alpha=np.zeros((n,n));rng=random.Random(912)
-        for k in range(320):
-            angle=rng.random()*TAU;radius=math.sqrt(rng.random())*.80;cx=math.cos(angle)*radius;cy=math.sin(angle)*radius;theta=rng.random()*TAU;X=(xx-cx)*math.cos(theta)+(yy-cy)*math.sin(theta);Y=-(xx-cx)*math.sin(theta)+(yy-cy)*math.cos(theta);w=rng.uniform(.035,.075);h=rng.uniform(.06,.11);mask=(X/w)**2+(Y/h)**2<1;rgb[mask]=colour*rng.uniform(.64,1.25);alpha[mask]=1
+        if images[0].name.split('.')[0].endswith(('_tuft_v1','_spray_v1')):
+            # Sierra conifers keep needles at silhouette distance: small needle bursts (pines) or flat combs (firs, cedar),
+            # not the broadleaf clumps below, which read as round cards on a conifer.
+            from sierra import _segments
+            tuft=images[0].name.split('.')[0].endswith('_tuft_v1');strokes=[]
+            for k in range(240 if tuft else 210):
+                angle=rng.random()*TAU;radius=math.sqrt(rng.random())*.82;cx=.5+math.cos(angle)*radius/2;cy=.5+math.sin(angle)*radius/2;shade=rng.uniform(.64,1.25)
+                if tuft:
+                    for q in range(11):
+                        a=rng.gauss(0,.75);length=rng.uniform(.025,.05);strokes.append((cx,cy,cx+math.sin(a)*length,cy+math.cos(a)*length,.0042,shade*rng.uniform(.9,1.1)))
+                else:
+                    a=rng.uniform(-.5,.5);ux=math.cos(a);uy=math.sin(a);length=rng.uniform(.045,.07);strokes.append((cx-ux*length,cy-uy*length,cx+ux*length,cy+uy*length,.004,shade*.7))
+                    for q in range(9):
+                        t=-1+2*(q+.5)/9;px=cx+ux*length*t;py=cy+uy*length*t
+                        for side in (-1,1):strokes.append((px,py,px+(-uy*side+ux*.45)*.022,py+(ux*side+uy*.45)*.022,.0035,shade))
+            mask,shade=_segments(n,strokes,1.);rgb[mask]=colour*shade[mask][:,None];alpha[mask]=1
+        else:
+            for k in range(320):
+                angle=rng.random()*TAU;radius=math.sqrt(rng.random())*.80;cx=math.cos(angle)*radius;cy=math.sin(angle)*radius;theta=rng.random()*TAU;X=(xx-cx)*math.cos(theta)+(yy-cy)*math.sin(theta);Y=-(xx-cx)*math.sin(theta)+(yy-cy)*math.cos(theta);w=rng.uniform(.035,.075);h=rng.uniform(.06,.11);mask=(X/w)**2+(Y/h)**2<1;rgb[mask]=colour*rng.uniform(.64,1.25);alpha[mask]=1
         im=bpy.data.images.new(path.stem,width=n,height=n,alpha=True);arr=np.concatenate([rgb,alpha[:,:,None]],2).astype(np.float32);im.pixels.foreach_set(arr.ravel());im.filepath_raw=str(path);im.file_format='PNG';im.save();bpy.data.images.remove(im)
     m=material0.copy();m.name='leaves';o.data.materials[leafindex]=m
     for node in m.node_tree.nodes:
