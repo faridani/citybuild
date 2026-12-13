@@ -195,6 +195,51 @@ print(json.dumps(out))'''
             self.assertEqual(out['snap_m'], [0, 0])
             self.assertLess(out['max_deviation_m'], 50)
 
+    def test_sierra_species_follow_the_forest_belts(self):
+        """Review renders draw each regional tree as a Sierra species by its elevation and class: ponderosa pine and
+        incense cedar low, white fir and Jeffrey pine above, red fir high, black oak for broadleaves above 900 m; the mix
+        is fixed per tree; the specimen is the size nearest the tree's height and the LOD follows its distance."""
+        sys.path.insert(0, str(ENGINE / 'regional'))
+        try:
+            import species as sp
+        finally:
+            sys.path.pop(0)
+        rng = np.random.default_rng(7);x = rng.uniform(150000, 230000, 4000);y = rng.uniform(100000, 160000, 4000)
+        def mix(elevation, cls='conifer'):
+            names = sp.choose(x, y, np.full(len(x), elevation), cls);return {n: float((names == n).mean()) for n in set(names)}
+        low, mid, high = mix(1100), mix(1950), mix(2700)
+        self.assertGreater(low.get('ponderosa_pine', 0) + low.get('incense_cedar', 0), .6)
+        self.assertNotIn('red_fir', low)
+        self.assertGreater(mid.get('white_fir', 0) + mid.get('jeffrey_pine', 0), .55)
+        self.assertGreater(high.get('red_fir', 0), .45)
+        self.assertNotIn('ponderosa_pine', high)
+        self.assertEqual(set(mix(1500, 'broadleaf')), {'california_black_oak'})
+        self.assertEqual(set(mix(600, 'broadleaf')), {'coast_live_oak', 'california_black_oak'})
+        self.assertAlmostEqual(mix(1500)['ponderosa_pine'], sp.conifer_shares(1500)['ponderosa_pine'], delta=.03)
+        again = sp.choose(x, y, np.full(len(x), 1950.), 'conifer')
+        self.assertTrue((again == sp.choose(x, y, np.full(len(x), 1950.), 'conifer')).all())        # fixed per tree
+        self.assertEqual(sp.species(x[0], y[0], 1950., 'conifer'), again[0])
+        self.assertEqual(list(sp.sizes([9, 15, 30, 60], {'small': 9., 'medium': 22., 'large': 38.})), ['small', 'medium', 'large', 'large'])
+        self.assertEqual(list(sp.lods([50, 300, 2000])), ['lod0', 'lod1', 'lod2'])
+
+    def test_street_library_lists_the_sierra_species(self):
+        """The street library builds six Sierra species in three sizes each beside the city trees (trees.ids), each with
+        an original foliage atlas and the conifers on their own architecture."""
+        import ast
+        tree = ast.parse((ENGINE / 'streetlib' / 'trees.py').read_text(encoding='utf8'))
+        table = next(n.value for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'SPECIES')
+        species = {k.value: [e.value if isinstance(e, ast.Constant) else None for e in v.elts] for k, v in zip(table.keys, table.values)}
+        sierra = ['ponderosa_pine', 'jeffrey_pine', 'red_fir', 'white_fir', 'incense_cedar', 'california_black_oak']
+        self.assertTrue(all(name in species for name in sierra))
+        self.assertEqual(list(species)[:13], ['london_plane', 'brisbane_box', 'victorian_box', 'ficus', 'new_zealand_christmas', 'flowering_plum',
+                                              'ginkgo', 'monterey_cypress', 'monterey_pine', 'coast_live_oak', 'eucalyptus', 'canary_date_palm',
+                                              'mexican_fan_palm'])          # the city species keep their order, so their seeds
+        heights = {name: ast.literal_eval(table.values[list(species).index(name)].elts[1]) for name in sierra}
+        self.assertEqual(heights['red_fir'][2], 42)
+        self.assertTrue(all(h[0] < h[1] < h[2] for h in heights.values()))
+        arch = (ENGINE / 'streetlib' / 'sierra.py').read_text(encoding='utf8')
+        self.assertTrue(all("'" + name + "':(" in arch for name in sierra[:5]))
+
     def test_glb_writer(self):
         with tempfile.TemporaryDirectory() as d:
             ws = Path(d)
